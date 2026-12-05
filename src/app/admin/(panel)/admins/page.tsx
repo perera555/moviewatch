@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AddAccountForm } from "@/components/admin/add-account-form";
 import { AdminHeader, Panel, SampleDataNote, StatusPill, Table, Td } from "@/components/admin/admin-ui";
+import { StaffActions } from "@/components/admin/row-actions";
 import { dbEnabled } from "@/lib/db";
 import { getStaff } from "@/services/accounts";
 
@@ -16,10 +17,10 @@ const ROLES = [
 ];
 
 const SAMPLE_ADMINS = [
-  { name: "Platform Owner", email: "owner@example.com", role: "Super Admin", mfa: true, status: "Active", last: "Just now" },
-  { name: "Content Lead", email: "content@example.com", role: "Content Manager", mfa: true, status: "Active", last: "3h ago" },
-  { name: "Finance Lead", email: "finance@example.com", role: "Finance Manager", mfa: false, status: "Active", last: "1d ago" },
-  { name: "Support Agent", email: "support@example.com", role: "Customer Support", mfa: true, status: "Pending", last: "Invited" },
+  { id: "", name: "Platform Owner", email: "owner@example.com", role: "Super Admin", mfa: true, status: "Active", last: "Just now" },
+  { id: "", name: "Content Lead", email: "content@example.com", role: "Content Manager", mfa: true, status: "Active", last: "3h ago" },
+  { id: "", name: "Finance Lead", email: "finance@example.com", role: "Finance Manager", mfa: false, status: "Active", last: "1d ago" },
+  { id: "", name: "Support Agent", email: "support@example.com", role: "Customer Support", mfa: true, status: "Pending", last: "Invited" },
 ];
 
 export default async function AdminAdminsPage() {
@@ -35,7 +36,7 @@ export default async function AdminAdminsPage() {
       )}
       <Table head={["Admin", "Role", "MFA", "Status", "Last active", ""]}>
         {admins.map((a) => (
-          <tr key={a.email} className="hover:bg-white/[0.02]">
+          <tr key={a.email} className="hover:bg-white/2">
             <Td>
               <p className="font-medium text-white">{a.name}</p>
               <p className="text-xs text-ink-400">{a.email}</p>
@@ -44,7 +45,7 @@ export default async function AdminAdminsPage() {
             <Td>{a.mfa ? <span className="text-mint-500">Enabled</span> : <span className="text-ruby-500">Off</span>}</Td>
             <Td><StatusPill status={a.status} /></Td>
             <Td className="text-ink-400">{a.last}</Td>
-            <Td><button type="button" className="rounded-lg px-2 py-1 text-xs text-ink-300 hover:bg-white/5 hover:text-white">Change role</button></Td>
+            <Td>{a.id ? <StaffActions id={a.id} name={a.name} role={a.role} /> : null}</Td>
           </tr>
         ))}
       </Table>

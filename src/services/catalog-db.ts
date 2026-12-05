@@ -23,9 +23,23 @@ function paletteFor(seed: string): [string, string] {
 
 const tierOf = (t: string) => t.toLowerCase() as Tier;
 
+/** IDs of built-in titles an admin has hidden (SiteSetting "hidden-titles"). */
+export async function getHiddenBuiltIns(): Promise<string[]> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  if (!dbEnabled) return [];
+  try {
+    const row = await db.siteSetting.findUnique({ where: { key: "hidden-titles" } });
+    return Array.isArray(row?.value) ? (row.value as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Published movies and series added by admins (Admin → Movies / Series → Add).
- * Cached and tagged, so a new title appears as soon as it is saved.
+ * Movies and series added by admins (Admin → Movies / Series → Add), including
+ * unpublished ones (marked hidden). Cached and tagged, so changes show at once.
  */
 export async function getDbTitles(): Promise<Title[]> {
   "use cache";
@@ -36,7 +50,7 @@ export async function getDbTitles(): Promise<Title[]> {
   try {
     const [movies, series] = await Promise.all([
       db.movie.findMany({
-        where: { status: "PUBLISHED" },
+        where: { status: { in: ["PUBLISHED", "UNPUBLISHED"] } },
         orderBy: { createdAt: "desc" },
         include: {
           genres: true,
@@ -46,7 +60,7 @@ export async function getDbTitles(): Promise<Title[]> {
         },
       }),
       db.series.findMany({
-        where: { status: "PUBLISHED" },
+        where: { status: { in: ["PUBLISHED", "UNPUBLISHED"] } },
         orderBy: { createdAt: "desc" },
         include: {
           genres: true,
@@ -92,6 +106,7 @@ export async function getDbTitles(): Promise<Title[]> {
         credit: m.credit ?? undefined,
         downloadable: m.licences[0]?.downloadsAllowed ?? false,
         tmdbId: m.tmdbId ?? undefined,
+        hidden: m.status !== "PUBLISHED",
       };
     });
 
@@ -121,6 +136,7 @@ export async function getDbTitles(): Promise<Title[]> {
         videoUrl: firstVideo?.provider === "url" ? firstVideo.providerId : undefined,
         credit: s.credit ?? undefined,
         tmdbId: s.tmdbId ?? undefined,
+        hidden: s.status !== "PUBLISHED",
         seasons: s.seasons.map((x) => ({
           number: x.number,
           episodes: x.episodes.map((e) => ({

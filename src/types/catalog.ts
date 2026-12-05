@@ -60,5 +60,7 @@ export interface Title {
   tmdbId?: number;
   trending?: boolean;
   featured?: boolean;
+  /** Hidden from viewers by an admin (still listed in the admin panel). */
+  hidden?: boolean;
   seasons?: Season[];
 }

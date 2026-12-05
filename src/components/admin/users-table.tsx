@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { StatusPill, Table, Td } from "@/components/admin/admin-ui";
+import { UserActions } from "@/components/admin/row-actions";
 import type { AdminUser } from "@/lib/data/admin";
 import { cn } from "@/lib/utils";
 
@@ -48,7 +49,7 @@ export function UsersTable({ users }: { users: AdminUser[] }) {
       </div>
       <Table head={["User", "Plan", "Status", "Country", "Profiles", "Devices", "Watch hrs", "Joined", "Last active", ""]}>
         {rows.map((u) => (
-          <tr key={u.id} className="hover:bg-white/[0.02]">
+          <tr key={u.id} className="hover:bg-white/2">
             <Td>
               <div className="flex items-center gap-3">
                 <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-gold-500/50 to-ink-700 text-xs font-bold text-white">
@@ -69,9 +70,7 @@ export function UsersTable({ users }: { users: AdminUser[] }) {
             <Td className="text-ink-400">{u.joined}</Td>
             <Td className="text-ink-400">{u.lastActive}</Td>
             <Td>
-              <button type="button" className="rounded-lg px-2 py-1 text-xs text-ink-300 hover:bg-white/5 hover:text-ruby-500">
-                {u.status === "Suspended" ? "Reinstate" : "Suspend"}
-              </button>
+              <UserActions id={u.id} name={u.name} status={u.status} />
             </Td>
           </tr>
         ))}

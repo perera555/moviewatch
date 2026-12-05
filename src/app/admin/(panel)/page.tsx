@@ -3,13 +3,13 @@ import { AddTitleForm } from "@/components/admin/add-title-form";
 import { AdminHeader, BarChart, Panel, SampleDataNote, StatCard, StatusPill } from "@/components/admin/admin-ui";
 import { Artwork } from "@/components/movie/artwork";
 import { adminAudit, adminPayments, adminStats } from "@/lib/data/admin";
-import { getLicensedTitles } from "@/services/catalog";
+import { getAdminTitles } from "@/services/catalog";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default async function AdminDashboard() {
   const pending = adminPayments.filter((p) => p.status === "Pending verification");
-  const movies = await getLicensedTitles("movie");
+  const movies = await getAdminTitles("movie");
   const licensed = movies.filter((t) => t.availability === "watch-now").length;
 
   return (

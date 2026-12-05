@@ -29,7 +29,11 @@ const SECTIONS: { heading: string; items: string[] }[] = [
   {
     heading: "Movies, Series & Episodes",
     items: [
-      "Movies and Series list every catalogue title with language, plan tier, licence status, video status and whether downloads are allowed.",
+      "Movies and Series list every catalogue title with language, plan tier, licence status, video status and whether it's visible to viewers.",
+      "Edit (titles you added): change any detail, or choose a new file to replace the video — the old file is removed from storage.",
+      "Hide / Show: takes a title off the site without deleting it (works for built-in titles too). Delete (titles you added): removes the title, its video and poster permanently.",
+      "Users: Suspend / Reinstate or Delete an account (accounts with payments can only be suspended). Admins & roles: change a role from the dropdown, or Remove.",
+      "Video assets → Uploaded files shows how much storage is used and lets you delete files no title uses (for example a failed upload).",
       "Episodes lists every season/episode of every series with a Watch free link.",
       "Publishing rule: a title may only be marked Watch now after its licence (Rights) and video asset are in place.",
     ],

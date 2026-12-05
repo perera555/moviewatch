@@ -6,6 +6,7 @@ import { createTitle, lookupTitle } from "@/app/admin/actions";
 import { Button } from "@/components/ui/button";
 import { CheckIcon, FilmIcon, PlusIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
+import type { Title } from "@/types/catalog";
 
 const input =
   "w-full rounded-xl bg-ink-900/80 px-4 text-sm text-white ring-1 ring-white/10 placeholder:text-ink-400 focus:ring-2 focus:ring-gold-500/70 focus:outline-none";
@@ -70,24 +71,29 @@ function inspectVideo(file: File): Promise<{ minutes: number | null; frame: Blob
 
 type Step = { label: string; state: "todo" | "busy" | "done" | "skip" | "error"; detail?: string };
 
-export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
+/** Add a new title, or edit one added earlier (pass `edit`). */
+export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: Title }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(createTitle, undefined);
   const formRef = useRef<HTMLFormElement>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
-  const [posterPreview, setPosterPreview] = useState<string | null>(null);
+  const [posterPreview, setPosterPreview] = useState<string | null>(edit?.posterUrl ?? null);
   const [fileName, setFileName] = useState<string | null>(null);
   const fe = state?.fieldErrors ?? {};
 
-  // Clear the form only after a successful save, ready for the next film.
+  // After a successful save: close the editor, or clear the form ready for the next film.
   useEffect(() => {
     if (!state?.ok) return;
+    if (edit) {
+      setOpen(false);
+      return;
+    }
     formRef.current?.reset();
     setSteps([]);
     setPosterPreview(null);
     setFileName(null);
-  }, [state]);
+  }, [state, edit]);
   const noun = kind === "movie" ? "movie" : "series";
 
   function setField(name: string, value: string | number | undefined | null, overwrite = true) {
@@ -107,6 +113,11 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
 
   async function onFile(file: File) {
     setFileName(`${file.name} · ${(file.size / 1024 ** 3 >= 1 ? `${(file.size / 1024 ** 3).toFixed(2)} GB` : `${Math.round(file.size / 1024 ** 2)} MB`)}`);
+    if (edit) {
+      // Editing: just upload the replacement video and keep the details.
+      setSteps([{ label: "Upload replacement video", state: "todo" }]);
+      return void uploadFile(file, null, true);
+    }
     setSteps([
       { label: "Read title & year from file name", state: "busy" },
       { label: "Read runtime & capture poster frame", state: "todo" },
@@ -154,7 +165,12 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
     }
 
     // 4. Upload film (+ captured poster if TMDB had none)
-    step(3, { state: "busy" });
+    await uploadFile(file, frame, Boolean(tmdbPoster));
+  }
+
+  async function uploadFile(file: File, frame: Blob | null, hasPoster: boolean) {
+    const i = edit ? 0 : 3;
+    step(i, { state: "busy" });
     try {
       setProgress(0);
       const safe = file.name.replace(/[^\w.\-]+/g, "_");
@@ -165,15 +181,15 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
         onUploadProgress: ({ percentage }) => setProgress(percentage),
       });
       setField("videoUrl", blob.url);
-      if (!tmdbPoster && frame) {
+      if (!hasPoster && frame) {
         const p = await upload(`posters/${safe.replace(/\.[^.]+$/, "")}.jpg`, frame, { access: "public", handleUploadUrl: "/api/upload" });
         setField("posterUrl", p.url);
       }
-      step(3, { state: "done", detail: "Uploaded" });
+      step(i, { state: "done", detail: "Uploaded" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Upload failed";
       // Show the real reason; only a missing storage token gets the setup hint.
-      step(3, {
+      step(i, {
         state: "error",
         detail: /need Vercel Blob storage|BLOB_READ_WRITE_TOKEN/i.test(msg)
           ? "File storage isn't connected yet — see Admin guide → Setup: file uploads"
@@ -187,7 +203,11 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
   }
 
   if (!open) {
-    return (
+    return edit ? (
+      <button type="button" onClick={() => setOpen(true)} className="rounded-lg px-2 py-1 text-xs text-ink-300 hover:bg-white/5 hover:text-white">
+        Edit
+      </button>
+    ) : (
       <Button size="sm" onClick={() => setOpen(true)}>
         <PlusIcon className="size-4" /> Add {noun}
       </Button>
@@ -210,12 +230,15 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-bold text-white">Add a {noun}</h2>
-            <p className="mt-1 text-sm text-ink-400">Choose the film file from your computer — the form fills itself in.</p>
+            <h2 className="text-2xl font-bold text-white">{edit ? `Edit “${edit.title}”` : `Add a ${noun}`}</h2>
+            <p className="mt-1 text-sm text-ink-400">
+              {edit ? "Change any detail, or choose a new file to replace the video." : "Choose the film file from your computer — the form fills itself in."}
+            </p>
           </div>
           <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="rounded-full px-3 py-1 text-ink-400 hover:bg-white/5 hover:text-white">✕</button>
         </div>
         <input type="hidden" name="kind" value={kind} />
+        {edit && <input type="hidden" name="id" value={edit.id} />}
 
         {/* ── Upload from computer ── */}
         <label
@@ -228,7 +251,7 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
           }}
         >
           <FilmIcon className="size-9 text-gold-400" />
-          <span className="mt-3 font-semibold text-white">{fileName ?? "Choose a film from your computer"}</span>
+          <span className="mt-3 font-semibold text-white">{fileName ?? (edit ? "Replace the video (optional)" : "Choose a film from your computer")}</span>
           <span className="mt-1 text-xs text-ink-400">or drag & drop · MP4 recommended (plays on every device) · up to 20 GB</span>
           <input
             type="file"
@@ -288,26 +311,26 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
           <fieldset className="grid gap-4 sm:grid-cols-2">
             <legend className="mb-3 text-xs font-semibold tracking-[0.2em] text-gold-400 uppercase">Details</legend>
             <div className="sm:col-span-2">
-              <F label="Title" name="title" error={fe.title}><input id="title" name="title" className={cn(input, "h-11")} /></F>
+              <F label="Title" name="title" error={fe.title}><input id="title" name="title" defaultValue={edit?.title} className={cn(input, "h-11")} /></F>
             </div>
-            <F label="Year" name="year" error={fe.year} hint="Optional"><input id="year" name="year" inputMode="numeric" placeholder="2025" className={cn(input, "h-11")} /></F>
-            <F label={kind === "movie" ? "Runtime (minutes)" : "Seasons"} name="runtime"><input id="runtime" name="runtime" inputMode="numeric" className={cn(input, "h-11")} /></F>
+            <F label="Year" name="year" error={fe.year} hint="Optional"><input id="year" name="year" defaultValue={edit?.year || undefined} inputMode="numeric" placeholder="2025" className={cn(input, "h-11")} /></F>
+            <F label={kind === "movie" ? "Runtime (minutes)" : "Seasons"} name="runtime"><input id="runtime" name="runtime" defaultValue={edit?.runtime} inputMode="numeric" className={cn(input, "h-11")} /></F>
             <F label="Language" name="language">
-              <select id="language" name="language" className={cn(input, "h-11")}>
+              <select id="language" name="language" defaultValue={edit ? (LANGS.includes(edit.language) ? edit.language : "Other") : undefined} className={cn(input, "h-11")}>
                 {LANGS.map((l) => <option key={l}>{l}</option>)}
               </select>
             </F>
-            <F label="Genres" name="genres" hint="Optional · comma separated"><input id="genres" name="genres" className={cn(input, "h-11")} /></F>
+            <F label="Genres" name="genres" hint="Optional · comma separated"><input id="genres" name="genres" defaultValue={edit?.genres.join(", ")} className={cn(input, "h-11")} /></F>
             <F label="Plan" name="tier">
-              <select id="tier" name="tier" className={cn(input, "h-11")}>
+              <select id="tier" name="tier" defaultValue={edit?.tier} className={cn(input, "h-11")}>
                 <option value="free">Free</option>
                 <option value="standard">Standard</option>
                 <option value="premium">Premium</option>
               </select>
             </F>
-            <F label="Age rating" name="rating" hint="Optional"><input id="rating" name="rating" placeholder="PG-13" className={cn(input, "h-11")} /></F>
+            <F label="Age rating" name="rating" hint="Optional"><input id="rating" name="rating" defaultValue={edit && edit.rating !== "NR" ? edit.rating : undefined} placeholder="PG-13" className={cn(input, "h-11")} /></F>
             <div className="sm:col-span-2">
-              <F label="Synopsis" name="synopsis" error={fe.synopsis} hint="Optional"><textarea id="synopsis" name="synopsis" rows={3} className={cn(input, "py-3")} /></F>
+              <F label="Synopsis" name="synopsis" error={fe.synopsis} hint="Optional"><textarea id="synopsis" name="synopsis" defaultValue={edit?.synopsis} rows={3} className={cn(input, "py-3")} /></F>
             </div>
           </fieldset>
         </div>
@@ -315,10 +338,10 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
         <fieldset className="mt-6 grid gap-4 sm:grid-cols-2">
           <legend className="mb-3 text-xs font-semibold tracking-[0.2em] text-gold-400 uppercase">Artwork & video links</legend>
           <F label="Poster URL" name="posterUrl" error={fe.posterUrl} hint="Optional · filled automatically · a Google Images link works too">
-            <input id="posterUrl" name="posterUrl" placeholder="https://…" className={cn(input, "h-11")} />
+            <input id="posterUrl" name="posterUrl" defaultValue={edit?.posterUrl} placeholder="https://…" className={cn(input, "h-11")} />
           </F>
           <F label="Video URL" name="videoUrl" error={fe.videoUrl} hint="Filled automatically after upload — or paste a provider link">
-            <input id="videoUrl" name="videoUrl" placeholder="https://…/film.mp4" className={cn(input, "h-11")} />
+            <input id="videoUrl" name="videoUrl" defaultValue={edit?.videoUrl} placeholder="https://…/film.mp4" className={cn(input, "h-11")} />
           </F>
         </fieldset>
 
@@ -351,7 +374,7 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
         <div className="mt-6 flex justify-end gap-2">
           <Button type="button" variant="ghost" size="md" onClick={() => setOpen(false)}>Cancel</Button>
           <Button type="submit" size="md" disabled={pending || progress !== null}>
-            {progress !== null ? "Uploading…" : pending ? "Saving…" : `Add ${noun}`}
+            {progress !== null ? "Uploading…" : pending ? "Saving…" : edit ? "Save changes" : `Add ${noun}`}
           </Button>
         </div>
       </form>

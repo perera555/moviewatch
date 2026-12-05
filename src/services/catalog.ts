@@ -11,7 +11,7 @@ import {
   TMDB_LANGUAGE_CODES,
   type TmdbCollection,
 } from "@/lib/tmdb";
-import { getDbTitles } from "@/services/catalog-db";
+import { getDbTitles, getHiddenBuiltIns } from "@/services/catalog-db";
 import type { Title, TitleKind } from "@/types/catalog";
 
 /**
@@ -29,9 +29,21 @@ function merge(...lists: Title[][]) {
   return lists.flat().filter((t) => (seen.has(t.slug) ? false : (seen.add(t.slug), true)));
 }
 
-/** Admin-added titles (PostgreSQL) first, then the built-in catalogue. */
+/** Every licensed title, hidden ones included: admin-added (PostgreSQL) first, then built-in. */
+async function allTitles() {
+  const [dbTitles, hiddenIds] = await Promise.all([getDbTitles(), getHiddenBuiltIns()]);
+  const builtIn = builtInTitles.map((t) => (hiddenIds.includes(t.id) ? { ...t, hidden: true } : t));
+  return merge(dbTitles, builtIn);
+}
+
+/** What viewers can see: everything except titles an admin has hidden. */
 async function licensed() {
-  return merge(await getDbTitles(), builtInTitles);
+  return (await allTitles()).filter((t) => !t.hidden);
+}
+
+/** Admin panel list: every title of a kind, including hidden ones. */
+export async function getAdminTitles(kind: TitleKind) {
+  return (await allTitles()).filter((t) => t.kind === kind);
 }
 
 export async function getLicensedTitles(kind?: TitleKind) {

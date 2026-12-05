@@ -166,12 +166,84 @@ export async function createTitle(_prev: CreateTitleState | undefined, form: For
   for (const [k, v] of [["videoUrl", videoUrl], ["posterUrl", posterUrl]] as const) {
     if (v && !/^https:\/\/\S+$/i.test(v) && !v.startsWith("/")) fieldErrors[k] = "Use an https:// link, or leave it empty.";
   }
-  if (videoUrl && !confirmed) fieldErrors.rightsConfirmed = "Tick this box to publish a playable video.";
   if (Object.keys(fieldErrors).length) return { error: "Please fix the highlighted fields.", fieldErrors };
 
   const { db, dbEnabled } = await import("@/lib/db");
   if (!dbEnabled) {
     return { error: "No database is connected, so the title can't be saved. Set DATABASE_URL (Admin guide → Setup: database)." };
+  }
+
+  // Editing an existing database title? (id = "db-<cuid>")
+  const editId = get("id").replace(/^db-/, "");
+  const oldVideo = editId ? await currentVideoUrl(kind, editId) : null;
+  // A new or replaced playable video needs the rights confirmation.
+  if (videoUrl && videoUrl !== oldVideo && !confirmed) {
+    return {
+      error: "Please fix the highlighted fields.",
+      fieldErrors: { rightsConfirmed: "Tick this box to publish a playable video." },
+    };
+  }
+
+  const lang = LANGUAGE_CODES[get("language")];
+  const genres = get("genres").split(",").map((g) => g.trim()).filter(Boolean).slice(0, 8);
+  const licenceCreate = {
+    rightsHolder: rightsHolder || "Not recorded",
+    agreementRef: licenceType || "Confirmed by admin on upload",
+    subscriptionUse: tier !== "FREE",
+    territories: {
+      create: (territories || "WW")
+        .split(/[,\s]+/)
+        .filter(Boolean)
+        .map((c) => ({ countryCode: /^world/i.test(c) ? "WW" : c.toUpperCase().slice(0, 2), languages: [] })),
+    },
+    windows: licenceEnd ? { create: { startsAt: new Date(), endsAt: new Date(licenceEnd) } } : undefined,
+  };
+
+  if (editId) {
+    const date = yearRaw ? new Date(Date.UTC(year, 0, 1)) : null;
+    const data = {
+      title,
+      synopsis: synopsis || `${title}${yearRaw ? ` (${year})` : ""}.`,
+      ageRating: get("rating") || null,
+      posterUrl: posterUrl || null,
+      tier,
+      language: lang
+        ? { connectOrCreate: { where: { code: lang.code }, create: { code: lang.code, name: get("language"), native: lang.native } } }
+        : { disconnect: true },
+      genres: { set: [], connectOrCreate: genres.map((name) => ({ where: { name }, create: { name, slug: slugify(name) } })) },
+    };
+    try {
+      const before =
+        kind === "movie"
+          ? await db.movie.update({ where: { id: editId }, data: { ...data, releaseDate: date, runtime: runtime > 0 ? Math.round(runtime) : null }, include: { licences: { select: { id: true } } } })
+          : await db.series.update({ where: { id: editId }, data: { ...data, firstAired: date }, include: { licences: { select: { id: true } } } });
+
+      if (videoUrl !== (oldVideo ?? "")) {
+        // Replace (or remove) the video.
+        await db.videoAsset.deleteMany({ where: kind === "movie" ? { movieId: editId } : { episode: { season: { seriesId: editId } } } });
+        if (videoUrl) {
+          const asset = { provider: "url", providerId: videoUrl, status: "READY" as const, durationSec: runtime > 0 ? runtime * 60 : null };
+          if (kind === "movie") {
+            await db.videoAsset.create({ data: { ...asset, movieId: editId } });
+          } else {
+            const season = await db.season.upsert({ where: { seriesId_number: { seriesId: editId, number: 1 } }, update: {}, create: { seriesId: editId, number: 1 } });
+            const episode = await db.episode.upsert({ where: { seasonId_number: { seasonId: season.id, number: 1 } }, update: {}, create: { seasonId: season.id, number: 1, title: "Episode 1" } });
+            await db.videoAsset.create({ data: { ...asset, episodeId: episode.id } });
+          }
+          if (!before.licences.length) {
+            await db.contentLicence.create({ data: { ...licenceCreate, ...(kind === "movie" ? { movieId: editId } : { seriesId: editId }) } });
+          }
+        }
+        await deleteStoredFiles([oldVideo]);
+      }
+    } catch (err) {
+      if (isPrismaError(err, "P2025")) return { error: "This title no longer exists — it may have been deleted." };
+      if (isPrismaError(err, "P2002")) return { error: "This video file is already linked to another title." };
+      console.error("[admin] updateTitle failed", err);
+      return { error: "The database didn't accept these changes. Try again in a moment." };
+    }
+    await refreshCatalogue();
+    return { ok: true, message: `“${title}” updated.` };
   }
 
   // Unique slug: "the-last-monsoon-2025", then "-2", "-3"… if taken.
@@ -181,8 +253,6 @@ export async function createTitle(_prev: CreateTitleState | undefined, form: For
     slug = `${base}-${i}`;
   }
 
-  const lang = LANGUAGE_CODES[get("language")];
-  const genres = get("genres").split(",").map((g) => g.trim()).filter(Boolean).slice(0, 8);
   const shared = {
     slug,
     title,
@@ -197,22 +267,7 @@ export async function createTitle(_prev: CreateTitleState | undefined, form: For
     genres: {
       connectOrCreate: genres.map((name) => ({ where: { name }, create: { name, slug: slugify(name) } })),
     },
-    licences: videoUrl
-      ? {
-          create: {
-            rightsHolder: rightsHolder || "Not recorded",
-            agreementRef: licenceType || "Confirmed by admin on upload",
-            subscriptionUse: tier !== "FREE",
-            territories: {
-              create: (territories || "WW")
-                .split(/[,\s]+/)
-                .filter(Boolean)
-                .map((c) => ({ countryCode: /^world/i.test(c) ? "WW" : c.toUpperCase().slice(0, 2), languages: [] })),
-            },
-            windows: licenceEnd ? { create: { startsAt: new Date(), endsAt: new Date(licenceEnd) } } : undefined,
-          },
-        }
-      : undefined,
+    licences: videoUrl ? { create: licenceCreate } : undefined,
   };
   const asset = videoUrl ? { create: { provider: "url", providerId: videoUrl, status: "READY" as const, durationSec: runtime > 0 ? runtime * 60 : null } } : undefined;
 
@@ -243,13 +298,180 @@ export async function createTitle(_prev: CreateTitleState | undefined, form: For
     return { error: "The database didn't accept this title. Try again in a moment." };
   }
 
-  const { updateTag } = await import("next/cache");
-  const { CATALOG_TAG } = await import("@/services/catalog-db");
-  updateTag(CATALOG_TAG);
+  await refreshCatalogue();
   return {
     ok: true,
     message: `${kind === "movie" ? "Movie" : "Series"} “${title}” is published${videoUrl ? " and ready to watch" : ""}.`,
   };
+}
+
+async function refreshCatalogue() {
+  const { updateTag } = await import("next/cache");
+  const { CATALOG_TAG } = await import("@/services/catalog-db");
+  updateTag(CATALOG_TAG);
+}
+
+async function refreshAccounts() {
+  const { updateTag } = await import("next/cache");
+  const { ACCOUNTS_TAG } = await import("@/services/accounts");
+  updateTag(ACCOUNTS_TAG);
+}
+
+/** Removes uploaded files (Vercel Blob URLs only) — used when a video is replaced or a title deleted. */
+async function deleteStoredFiles(urls: (string | null | undefined)[]) {
+  const blobUrls = urls.filter((u): u is string => !!u && /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(u));
+  if (!blobUrls.length || !process.env.BLOB_READ_WRITE_TOKEN) return;
+  try {
+    const { del } = await import("@vercel/blob");
+    await del(blobUrls);
+  } catch (err) {
+    console.error("[admin] could not delete stored files", err);
+  }
+}
+
+async function currentVideoUrl(kind: "movie" | "series", id: string) {
+  const { db } = await import("@/lib/db");
+  const asset = await db.videoAsset.findFirst({
+    where: kind === "movie" ? { movieId: id } : { episode: { season: { seriesId: id } } },
+    orderBy: { createdAt: "desc" },
+  });
+  return asset?.provider === "url" ? asset.providerId : null;
+}
+
+async function requireAdmin() {
+  const { isAdminRequest } = await import("@/lib/viewer");
+  if (!(await isAdminRequest())) throw new Error("Your admin session has expired. Sign in again.");
+  const { db, dbEnabled } = await import("@/lib/db");
+  if (!dbEnabled) throw new Error("No database is connected.");
+  return db;
+}
+
+export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
+
+const fail = (err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : "Something went wrong." });
+
+/** Delete a title added by an admin, with its video, licence and uploaded files. */
+export async function deleteTitle(id: string, kind: "movie" | "series"): Promise<ActionResult> {
+  try {
+    const db = await requireAdmin();
+    if (!id.startsWith("db-")) return { ok: false, error: "Built-in titles can't be deleted — use Hide instead." };
+    const dbId = id.slice(3);
+    const video = await currentVideoUrl(kind, dbId);
+
+    let poster: string | null = null;
+    if (kind === "movie") {
+      const movie = await db.movie.findUnique({ where: { id: dbId }, select: { posterUrl: true } });
+      if (!movie) return { ok: false, error: "This title no longer exists." };
+      poster = movie.posterUrl;
+      await db.$transaction([
+        db.videoAsset.deleteMany({ where: { movieId: dbId } }),
+        db.contentLicence.deleteMany({ where: { movieId: dbId } }),
+        db.watchlist.deleteMany({ where: { movieId: dbId } }),
+        db.watchHistory.deleteMany({ where: { movieId: dbId } }),
+        db.watchProgress.deleteMany({ where: { movieId: dbId } }),
+        db.movie.delete({ where: { id: dbId } }),
+      ]);
+    } else {
+      const series = await db.series.findUnique({ where: { id: dbId }, select: { posterUrl: true } });
+      if (!series) return { ok: false, error: "This title no longer exists." };
+      poster = series.posterUrl;
+      await db.$transaction([
+        db.videoAsset.deleteMany({ where: { episode: { season: { seriesId: dbId } } } }),
+        db.watchProgress.deleteMany({ where: { episode: { season: { seriesId: dbId } } } }),
+        db.contentLicence.deleteMany({ where: { seriesId: dbId } }),
+        db.watchlist.deleteMany({ where: { seriesId: dbId } }),
+        db.series.delete({ where: { id: dbId } }),
+      ]);
+    }
+    await deleteStoredFiles([video, poster]);
+    await refreshCatalogue();
+    return { ok: true, message: "Deleted." };
+  } catch (err) {
+    console.error("[admin] deleteTitle failed", err);
+    return fail(err);
+  }
+}
+
+const HIDDEN_KEY = "hidden-titles";
+
+/** Hide a title from viewers (or show it again). Database titles are unpublished; built-in titles are listed in site settings. */
+export async function setTitleHidden(id: string, kind: "movie" | "series", hidden: boolean): Promise<ActionResult> {
+  try {
+    const db = await requireAdmin();
+    if (id.startsWith("db-")) {
+      const status = hidden ? "UNPUBLISHED" : "PUBLISHED";
+      if (kind === "movie") await db.movie.update({ where: { id: id.slice(3) }, data: { status } });
+      else await db.series.update({ where: { id: id.slice(3) }, data: { status } });
+    } else {
+      const row = await db.siteSetting.findUnique({ where: { key: HIDDEN_KEY } });
+      const list = new Set(Array.isArray(row?.value) ? (row.value as string[]) : []);
+      if (hidden) list.add(id);
+      else list.delete(id);
+      await db.siteSetting.upsert({ where: { key: HIDDEN_KEY }, update: { value: [...list] }, create: { key: HIDDEN_KEY, value: [...list] } });
+    }
+    await refreshCatalogue();
+    return { ok: true, message: hidden ? "Hidden from viewers." : "Visible to viewers again." };
+  } catch (err) {
+    console.error("[admin] setTitleHidden failed", err);
+    return fail(err);
+  }
+}
+
+/** Suspend, reinstate or change the role of an account. */
+export async function updateAccount(
+  userId: string,
+  change: { status?: "ACTIVE" | "SUSPENDED"; role?: string },
+): Promise<ActionResult> {
+  try {
+    const db = await requireAdmin();
+    const role = change.role ? (change.role.toUpperCase().replace(/ /g, "_") as "SUPER_ADMIN") : undefined;
+    if (change.role && !ROLES.includes(change.role)) return { ok: false, error: "Unknown role." };
+    await db.user.update({ where: { id: userId }, data: { status: change.status, role } });
+    await refreshAccounts();
+    return { ok: true, message: "Saved." };
+  } catch (err) {
+    if (isPrismaError(err, "P2025")) return { ok: false, error: "This account no longer exists." };
+    console.error("[admin] updateAccount failed", err);
+    return fail(err);
+  }
+}
+
+/** Permanently delete an account. Accounts with payment records are kept for the books — suspend them instead. */
+export async function deleteAccount(userId: string): Promise<ActionResult> {
+  try {
+    const db = await requireAdmin();
+    const payments = await db.payment.count({ where: { userId } });
+    if (payments) return { ok: false, error: "This account has payment records, which must be kept. Suspend it instead." };
+    await db.$transaction([
+      db.subscription.deleteMany({ where: { userId } }),
+      db.auditLog.deleteMany({ where: { actorId: userId } }),
+      db.supportTicket.updateMany({ where: { userId }, data: { userId: null } }),
+      db.titleRequest.updateMany({ where: { userId }, data: { userId: null } }),
+      db.user.delete({ where: { id: userId } }),
+    ]);
+    await refreshAccounts();
+    return { ok: true, message: "Account deleted." };
+  } catch (err) {
+    if (isPrismaError(err, "P2025")) return { ok: false, error: "This account no longer exists." };
+    console.error("[admin] deleteAccount failed", err);
+    return fail(err);
+  }
+}
+
+/** Delete an uploaded file from storage (Admin → Video assets → Uploaded files). */
+export async function deleteUpload(url: string): Promise<ActionResult> {
+  try {
+    const db = await requireAdmin();
+    if (!/^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(url)) return { ok: false, error: "Not an uploaded file." };
+    const inUse = await db.videoAsset.findUnique({ where: { providerId: url } });
+    if (inUse) return { ok: false, error: "This video belongs to a title. Delete or edit that title instead." };
+    await deleteStoredFiles([url]);
+    const { updateTag } = await import("next/cache");
+    updateTag("uploads");
+    return { ok: true, message: "File deleted." };
+  } catch (err) {
+    return fail(err);
+  }
 }
 
 export interface CreateAccountState {
@@ -295,8 +517,6 @@ export async function createAccount(_prev: CreateAccountState | undefined, form:
     return { error: "The database didn't accept this account. Try again in a moment." };
   }
 
-  const { updateTag } = await import("next/cache");
-  const { ACCOUNTS_TAG } = await import("@/services/accounts");
-  updateTag(ACCOUNTS_TAG);
+  await refreshAccounts();
   return { ok: true, message: `${kind === "admin" ? "Admin" : "User"} ${name} added.` };
 }

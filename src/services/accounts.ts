@@ -45,6 +45,7 @@ export async function getCustomers(): Promise<AdminUser[]> {
 }
 
 export interface StaffAccount {
+  id: string;
   name: string;
   email: string;
   role: string;
@@ -62,6 +63,7 @@ export async function getStaff(): Promise<StaffAccount[]> {
   try {
     const staff = await db.user.findMany({ where: { role: { not: "CUSTOMER" } }, orderBy: { createdAt: "asc" } });
     return staff.map((s) => ({
+      id: s.id,
       name: s.name ?? s.email,
       email: s.email,
       role: s.role.split("_").map(titleCase).join(" "),
