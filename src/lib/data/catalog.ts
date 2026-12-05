@@ -1,10 +1,151 @@
-﻿import type { Season, Title } from "@/types/catalog";
+import type { Season, Title } from "@/types/catalog";
 
 /**
- * Sample catalogue used until PostgreSQL + Prisma are connected (roadmap phase 2).
- * All titles are fictional placeholders. Replace with records from the database,
- * each linked to a ContentLicence before it is marked "watch-now".
+ * Catalogue used until PostgreSQL + Prisma are connected (roadmap phase 2).
+ *
+ * - Real films that stream in full from the Internet Archive:
+ *   · Sintel, Big Buck Bunny, Elephants Dream — Blender Foundation, Creative Commons
+ *     Attribution (commercial streaming allowed with credit).
+ *   · Nosferatu (1922), The Cabinet of Dr. Caligari (1920) — public domain.
+ *     Public-domain status can differ by country: confirm for each launch territory.
+ * - The remaining titles are fictional placeholders that play in preview mode
+ *   until real licensed video is uploaded to a streaming provider.
  */
+
+const OPEN_MOVIES: Title[] = [
+  {
+    id: "om-sintel",
+    slug: "sintel",
+    kind: "movie",
+    title: "Sintel",
+    tagline: "A lonely young woman. A baby dragon. A journey to find him.",
+    synopsis:
+      "Sintel, a lone young woman, rescues and befriends a baby dragon she calls Scales. When he is snatched away, she embarks on a dangerous quest across frozen mountains and desert ruins to find him — and discovers a truth she never expected.",
+    year: 2010,
+    releaseDate: "2010-09-27",
+    runtime: 15,
+    rating: "PG",
+    score: 7.4,
+    genres: ["Fantasy", "Adventure", "Animation"],
+    language: "English",
+    country: "NL",
+    cast: ["Halina Reijn", "Thom Hoffman"],
+    director: "Colin Levy",
+    availability: "watch-now",
+    tier: "free",
+    palette: ["#0b2233", "#7fb3d5"],
+    posterUrl: "/posters/sintel.jpg",
+    backdropUrl: "/posters/sintel.jpg",
+    videoUrl: "https://archive.org/download/Sintel/sintel-2048-surround.mp4",
+    subtitles: [{ lang: "en", label: "English", src: "/subtitles/sintel-en.vtt" }],
+    credit: "Sintel © Blender Foundation | durian.blender.org — licensed under CC BY 3.0",
+    featured: true,
+    trending: true,
+  },
+  {
+    id: "om-big-buck-bunny",
+    slug: "big-buck-bunny",
+    kind: "movie",
+    title: "Big Buck Bunny",
+    tagline: "Never underestimate a gentle giant.",
+    synopsis:
+      "A giant, good-natured rabbit just wants to enjoy a peaceful day in the forest — until three mischievous rodents push him too far. A hilarious comedy of revenge from the Blender Institute.",
+    year: 2008,
+    releaseDate: "2008-05-30",
+    runtime: 10,
+    rating: "G",
+    score: 7.2,
+    genres: ["Animation", "Comedy", "Family"],
+    language: "English",
+    country: "NL",
+    cast: ["Big Buck Bunny", "Frank", "Rinky", "Gimera"],
+    director: "Sacha Goedegebure",
+    availability: "watch-now",
+    tier: "free",
+    palette: ["#1f3b12", "#a7c957"],
+    posterUrl: "/posters/big-buck-bunny.jpg",
+    backdropUrl: "/posters/big-buck-bunny.jpg",
+    videoUrl: "https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4",
+    credit: "Big Buck Bunny © Blender Foundation | peach.blender.org — licensed under CC BY 3.0",
+    featured: true,
+    trending: true,
+  },
+  {
+    id: "om-elephants-dream",
+    slug: "elephants-dream",
+    kind: "movie",
+    title: "Elephants Dream",
+    tagline: "Inside a machine that never sleeps.",
+    synopsis:
+      "Two men, the old Proog and the young Emo, explore a vast and strange mechanical world. As Proog guides Emo through its endless corridors, their very different views of the Machine pull them into conflict. The world's first open movie.",
+    year: 2006,
+    releaseDate: "2006-03-24",
+    runtime: 11,
+    rating: "PG",
+    score: 6.6,
+    genres: ["Sci-Fi", "Animation", "Mystery"],
+    language: "English",
+    country: "NL",
+    cast: ["Cas Jansen", "Tygo Gernandt"],
+    director: "Bassam Kurdali",
+    availability: "watch-now",
+    tier: "free",
+    palette: ["#2b1d0e", "#e09f3e"],
+    videoUrl: "https://archive.org/download/ElephantsDream/ed_hd.mp4",
+    credit: "Elephants Dream © Blender Foundation | orange.blender.org — licensed under CC BY 2.5",
+    trending: true,
+  },
+  {
+    id: "pd-nosferatu",
+    slug: "nosferatu-1922",
+    kind: "movie",
+    title: "Nosferatu",
+    tagline: "A symphony of horror.",
+    synopsis:
+      "Estate agent Thomas Hutter travels to the remote castle of the mysterious Count Orlok to sell him a house — and unknowingly brings a plague of terror back to his town. F. W. Murnau's silent masterpiece and the first great vampire film.",
+    year: 1922,
+    releaseDate: "1922-03-04",
+    runtime: 92,
+    rating: "PG",
+    score: 7.8,
+    genres: ["Horror", "Classic", "Silent"],
+    language: "Silent (English intertitles)",
+    country: "DE",
+    cast: ["Max Schreck", "Gustav von Wangenheim", "Greta Schröder"],
+    director: "F. W. Murnau",
+    availability: "watch-now",
+    tier: "free",
+    palette: ["#151515", "#9b2226"],
+    videoUrl: "https://archive.org/download/Nosferatu1922/Nosferatu.mp4",
+    credit: "Nosferatu (1922), dir. F. W. Murnau — public domain. Copy via the Internet Archive.",
+  },
+  {
+    id: "pd-caligari",
+    slug: "the-cabinet-of-dr-caligari",
+    kind: "movie",
+    title: "The Cabinet of Dr. Caligari",
+    tagline: "You must become Caligari!",
+    synopsis:
+      "At a travelling fair, the sinister Dr. Caligari exhibits a sleepwalker who, he claims, can predict the future. When a series of murders shakes the town, a young man sets out to uncover the truth. The landmark of German Expressionist cinema.",
+    year: 1920,
+    releaseDate: "1920-02-26",
+    runtime: 51,
+    rating: "PG",
+    score: 8.0,
+    genres: ["Horror", "Mystery", "Classic"],
+    language: "Silent (English intertitles)",
+    country: "DE",
+    cast: ["Werner Krauss", "Conrad Veidt", "Friedrich Fehér", "Lil Dagover"],
+    director: "Robert Wiene",
+    availability: "watch-now",
+    tier: "free",
+    palette: ["#3d1f0a", "#e76f51"],
+    posterUrl: "/posters/caligari.jpg",
+    backdropUrl: "/posters/caligari.jpg",
+    videoUrl: "https://archive.org/download/DasKabinettdesDoktorCaligariTheCabinetofDrCaligari/The_Cabinet_of_Dr._Caligari_512kb.mp4",
+    credit: "The Cabinet of Dr. Caligari (1920), dir. Robert Wiene — public domain. Copy via the Internet Archive.",
+  },
+];
 
 function seasons(count: number, perSeason: number, prefix: string): Season[] {
   return Array.from({ length: count }, (_, s) => ({
@@ -20,6 +161,7 @@ function seasons(count: number, perSeason: number, prefix: string): Season[] {
 }
 
 export const titles: Title[] = [
+  ...OPEN_MOVIES,
   {
     id: "m-001",
     slug: "the-last-monsoon",

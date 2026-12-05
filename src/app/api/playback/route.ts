@@ -12,6 +12,6 @@ export async function POST(request: Request) {
   const result = checkEntitlement(title, await getViewer());
   if (!result.ok) return Response.json({ error: result.reason }, { status: 403 });
 
-  const token = await issuePlaybackToken(title.id);
+  const token = await issuePlaybackToken(title);
   return Response.json({ token, expiresIn: token ? 300 : null, preview: !token });
 }

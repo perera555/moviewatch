@@ -135,6 +135,23 @@ const SECTIONS: { heading: string; items: string[] }[] = [
     ],
   },
   {
+    heading: "Adding movies & uploading films from your computer",
+    items: [
+      "Movies (or Series) → Add movie. Click the upload box or drag a film file onto it. MP4 (H.264) plays on every phone, tablet and computer.",
+      "The form fills itself in: title and year from the file name, runtime and a poster frame from the video, and — when TMDB is connected — synopsis, genres, language, rating and the official poster.",
+      "The film uploads straight from your browser to storage with a progress bar; the Video URL is filled in when it finishes. Check the details, complete the rights section and press Add movie.",
+      "Only upload films CINEFLIX has the rights to stream (own productions, signed distribution deals, Creative Commons commercial or verified public domain). Owning a copy, a DVD or a download is not streaming permission.",
+    ],
+  },
+  {
+    heading: "Setup: file uploads (Vercel Blob)",
+    items: [
+      "1. vercel.com → your project → Storage → Create → Blob → name it (e.g. cineflix-media) → Connect to the project (all environments).",
+      "2. This adds BLOB_READ_WRITE_TOKEN automatically. Redeploy.",
+      "3. Free (Hobby) storage is small — full-length films need a Pro plan, or use Cloudflare Stream for large libraries (better for streaming at scale: adaptive quality, signed URLs, captions).",
+    ],
+  },
+  {
     heading: "Setup: admin PIN, database & video",
     items: [
       "ADMIN_PIN — your admin PIN. ADMIN_SESSION_SECRET — 32+ random characters (generate with `openssl rand -base64 48`). Optional ADMIN_PASSWORD for two-step sign-in.",

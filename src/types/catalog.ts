@@ -48,6 +48,12 @@ export interface Title {
   palette: [string, string];
   posterUrl?: string;
   backdropUrl?: string;
+  /** Playable video source (MP4/WebM). Later: a signed URL from the streaming provider. */
+  videoUrl?: string;
+  /** WebVTT subtitle tracks available for this title. */
+  subtitles?: { lang: string; label: string; src: string }[];
+  /** Licence credit shown on the title page and player (e.g. Creative Commons attribution). */
+  credit?: string;
   /** Licence permits offline downloads (ContentLicence.downloadsAllowed). */
   downloadable?: boolean;
   /** Set when the record comes from TMDB metadata. */

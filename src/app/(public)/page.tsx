@@ -62,7 +62,8 @@ export default async function HomePage() {
     getLicensedTitles("series"),
   ]);
   const hero = featured[0];
-  const streamable = [...licensed, ...series].filter((t) => t.availability === "watch-now");
+  const fullFilms = licensed.filter((t) => t.videoUrl);
+  const streamable = [...licensed, ...series].filter((t) => t.availability === "watch-now" && !t.videoUrl);
 
   return (
     <>
@@ -70,8 +71,14 @@ export default async function HomePage() {
 
       <div className="relative z-10 -mt-24 space-y-2">
         <TitleRow
-          heading="Stream now on CINEFLIX"
-          subheading="Licensed and ready to play in your region"
+          heading="Watch full films now — free"
+          subheading="Real films, licensed for streaming (Creative Commons & public domain)"
+          href="/movies"
+          titles={fullFilms}
+        />
+        <TitleRow
+          heading="CINEFLIX originals — preview"
+          subheading="Licensed titles whose video uploads are coming soon"
           href="/movies"
           titles={streamable}
         />

@@ -57,7 +57,7 @@ async function Watch({
     );
   }
 
-  const src = await issuePlaybackToken(title.id);
+  const src = await issuePlaybackToken(title);
   const episodeId = Array.isArray(sp.episode) ? sp.episode[0] : sp.episode;
   const episode = title.seasons?.flatMap((s) => s.episodes.map((e) => ({ ...e, season: s.number }))).find((e) => e.id === episodeId)
     ?? title.seasons?.[0]?.episodes.map((e) => ({ ...e, season: 1 }))[0];
@@ -74,10 +74,12 @@ async function Watch({
       src={src}
       title={saved}
       subtitle={episode ? `S${episode.season} E${episode.number} · ${episode.title}` : `${title.year} · ${title.rating}`}
-      durationHint={(episode?.runtime ?? title.runtime ?? 100) * 60}
+      durationHint={(title.videoUrl ? title.runtime ?? 100 : episode?.runtime ?? title.runtime ?? 100) * 60}
       backHref={titleHref(title)}
-      tracks={getSubtitleTracks(title.id)}
+      tracks={getSubtitleTracks(title)}
       audioLang={TMDB_LANGUAGE_CODES[title.language] ?? "en"}
+      poster={title.backdropUrl ?? title.posterUrl}
+      credit={title.credit}
     />
     </>
   );

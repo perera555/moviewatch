@@ -117,6 +117,8 @@ export function TitleDetail({ title }: { title: Title }) {
               {playable && title.downloadable && <DownloadButton title={saved} />}
             </div>
 
+            {title.credit && <p className="mt-5 max-w-2xl text-xs text-ink-400">{title.credit}</p>}
+
             {notice && (
               <div className="mt-6 max-w-2xl rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm">
                 <p className="font-semibold text-white">{notice.title}</p>

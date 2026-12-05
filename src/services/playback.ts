@@ -50,8 +50,13 @@ export async function getViewer(): Promise<Viewer> {
   return { signedIn: false, tier: "free", country: "LK", isAdmin };
 }
 
-/** Subtitle tracks for a title. Later: the Subtitle table / provider captions. */
-export function getSubtitleTracks(_titleId: string) {
+/**
+ * Subtitle tracks for a title. Real videos use their own WebVTT files; titles
+ * still in preview mode get demo tracks so automatic selection can be tested.
+ * Later: the Subtitle table / provider-generated captions.
+ */
+export function getSubtitleTracks(title: Title) {
+  if (title.videoUrl) return title.subtitles ?? [];
   return [
     { lang: "en", label: "English" },
     { lang: "si", label: "සිංහල (Sinhala)" },
@@ -60,7 +65,11 @@ export function getSubtitleTracks(_titleId: string) {
   ];
 }
 
-export async function issuePlaybackToken(_titleId: string): Promise<string | null> {
-  // TODO: request a signed, short-lived token from the streaming provider.
-  return null;
+/**
+ * Returns the playable source for an entitled viewer, or null (preview mode).
+ * Open-licence films stream from their public source. TODO(phase 6): request a
+ * signed, short-lived URL from the streaming provider for licensed uploads.
+ */
+export async function issuePlaybackToken(title: Title): Promise<string | null> {
+  return title.videoUrl ?? null;
 }
