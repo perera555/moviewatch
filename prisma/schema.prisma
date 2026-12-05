@@ -1,15 +1,16 @@
-// CINEFLIX database schema — blueprint §12.
-// Install & migrate (roadmap phase 2):
-//   npm i -D prisma && npm i @prisma/client
-//   npx prisma migrate dev --name init && npx prisma db seed
+// CINEFLIX database schema — blueprint §12. PostgreSQL (Neon via Vercel).
+// Connection URL lives in prisma.config.ts (DATABASE_URL from .env.local / Vercel).
+//   npx prisma migrate dev      — create/apply migrations locally
+//   npx prisma migrate deploy   — apply migrations in production
+//   npx prisma db seed          — load languages, genres, plans and the starter catalogue
 
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 // ───────────────────────── Identity ─────────────────────────
@@ -147,6 +148,7 @@ model Movie {
   backdropUrl String?
   tier        Tier        @default(FREE)
   status      TitleStatus @default(DRAFT)
+  credit      String?     // licence credit shown on the title page and player
   languageId  String?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
@@ -177,6 +179,7 @@ model Series {
   backdropUrl String?
   tier        Tier        @default(FREE)
   status      TitleStatus @default(DRAFT)
+  credit      String?
   languageId  String?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
@@ -323,8 +326,8 @@ model VideoAsset {
   id          String      @id @default(cuid())
   movieId     String?
   episodeId   String?
-  provider    String      @default("cloudflare-stream")
-  providerId  String      @unique // never expose a permanent URL to the browser
+  provider    String      @default("cloudflare-stream") // "url" = direct MP4/WebM link (e.g. Vercel Blob upload)
+  providerId  String      @unique // provider video id, or the file URL when provider = "url"
   status      AssetStatus @default(UPLOADING)
   durationSec Int?
   createdAt   DateTime    @default(now())

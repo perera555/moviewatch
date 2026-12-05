@@ -43,3 +43,6 @@ next-env.d.ts
 !.env.example
 .vercel
 .env*
+
+# prisma generated client (rebuilt by postinstall / build)
+/src/generated/

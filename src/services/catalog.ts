@@ -1,5 +1,5 @@
 import "server-only";
-import { titles as localTitles } from "@/lib/data/catalog";
+import { titles as builtInTitles } from "@/lib/data/catalog";
 import {
   parseTmdbSlug,
   tmdbCollection,
@@ -11,12 +11,13 @@ import {
   TMDB_LANGUAGE_CODES,
   type TmdbCollection,
 } from "@/lib/tmdb";
+import { getDbTitles } from "@/services/catalog-db";
 import type { Title, TitleKind } from "@/types/catalog";
 
 /**
- * Catalogue service. Licensed titles come from the CINEFLIX catalogue (today a
- * sample list, later PostgreSQL via Prisma). TMDB widens discovery to the
- * world's catalogue as metadata only.
+ * Catalogue service. Licensed titles come from PostgreSQL (titles admins add)
+ * plus the built-in starter catalogue. TMDB widens discovery to the world's
+ * catalogue as metadata only.
  */
 
 const byScore = (a: Title, b: Title) => b.score - a.score;
@@ -28,19 +29,24 @@ function merge(...lists: Title[][]) {
   return lists.flat().filter((t) => (seen.has(t.slug) ? false : (seen.add(t.slug), true)));
 }
 
+/** Admin-added titles (PostgreSQL) first, then the built-in catalogue. */
+async function licensed() {
+  return merge(await getDbTitles(), builtInTitles);
+}
+
 export async function getLicensedTitles(kind?: TitleKind) {
-  return localTitles.filter((t) => !kind || t.kind === kind);
+  return (await licensed()).filter((t) => !kind || t.kind === kind);
 }
 
 export async function getFeatured() {
-  return localTitles.filter((t) => t.featured);
+  return (await licensed()).filter((t) => t.featured);
 }
 
 export async function getCollection(collection: TmdbCollection, kind: TitleKind = "movie") {
   const remote = await tmdbCollection(kind, collection);
   if (remote.length) return remote;
 
-  const local = localTitles.filter((t) => t.kind === kind);
+  const local = (await licensed()).filter((t) => t.kind === kind);
   switch (collection) {
     case "trending":
       return local.filter((t) => t.trending);
@@ -56,7 +62,7 @@ export async function browse(
   kind: TitleKind,
   filters: { genre?: string; language?: string; page?: number } = {},
 ) {
-  const local = localTitles.filter(
+  const local = (await licensed()).filter(
     (t) =>
       t.kind === kind &&
       (!filters.genre || t.genres.includes(filters.genre)) &&
@@ -76,7 +82,7 @@ export async function browse(
 export async function search(query: string) {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const local = localTitles.filter((t) =>
+  const local = (await licensed()).filter((t) =>
     [t.title, t.director, ...t.cast, ...t.genres, t.language, t.synopsis]
       .join(" ")
       .toLowerCase()
@@ -87,18 +93,18 @@ export async function search(query: string) {
 }
 
 export async function getTitle(kind: TitleKind, slug: string) {
-  const local = localTitles.find((t) => t.kind === kind && t.slug === slug);
+  const local = (await licensed()).find((t) => t.kind === kind && t.slug === slug);
   if (local) return local;
   const tmdbId = parseTmdbSlug(slug);
   return tmdbId ? tmdbDetail(kind, tmdbId) : null;
 }
 
 export async function getTitleById(id: string) {
-  return localTitles.find((t) => t.id === id) ?? null;
+  return (await licensed()).find((t) => t.id === id) ?? null;
 }
 
 export async function getRelated(title: Title, limit = 12) {
-  const local = localTitles.filter(
+  const local = (await licensed()).filter(
     (t) => t.id !== title.id && t.genres.some((g) => title.genres.includes(g)),
   );
   if (!tmdbEnabled) return local.slice(0, limit);
@@ -108,11 +114,12 @@ export async function getRelated(title: Title, limit = 12) {
 }
 
 export function getAllGenres() {
-  return [...new Set(localTitles.flatMap((t) => t.genres))].sort();
+  return [...new Set(builtInTitles.flatMap((t) => t.genres))].sort();
 }
 
 export const LANGUAGES = ["English", "Sinhala", "Tamil", "Hindi"] as const;
 
+/** Slugs prerendered at build time; database titles render on first visit. */
 export function localSlugs(kind: TitleKind) {
-  return localTitles.filter((t) => t.kind === kind).map((t) => ({ slug: t.slug }));
+  return builtInTitles.filter((t) => t.kind === kind).map((t) => ({ slug: t.slug }));
 }

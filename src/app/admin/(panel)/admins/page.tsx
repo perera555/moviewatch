@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { AddAccountForm } from "@/components/admin/add-account-form";
 import { AdminHeader, Panel, SampleDataNote, StatusPill, Table, Td } from "@/components/admin/admin-ui";
+import { dbEnabled } from "@/lib/db";
+import { getStaff } from "@/services/accounts";
 
 export const metadata: Metadata = { title: "Admins & roles" };
 
@@ -13,20 +15,26 @@ const ROLES = [
   { role: "Marketing Manager", access: "Promotions, campaigns and approved ad placements" },
 ];
 
-const ADMINS = [
+const SAMPLE_ADMINS = [
   { name: "Platform Owner", email: "owner@example.com", role: "Super Admin", mfa: true, status: "Active", last: "Just now" },
   { name: "Content Lead", email: "content@example.com", role: "Content Manager", mfa: true, status: "Active", last: "3h ago" },
   { name: "Finance Lead", email: "finance@example.com", role: "Finance Manager", mfa: false, status: "Active", last: "1d ago" },
   { name: "Support Agent", email: "support@example.com", role: "Customer Support", mfa: true, status: "Pending", last: "Invited" },
 ];
 
-export default function AdminAdminsPage() {
+export default async function AdminAdminsPage() {
+  const admins = dbEnabled ? await getStaff() : SAMPLE_ADMINS;
   return (
     <>
       <AdminHeader title="Admins & roles" description="Staff accounts are kept separate from customers. Each admin gets the permissions of one role." actions={<AddAccountForm kind="admin" />} />
-      <SampleDataNote />
+      {!dbEnabled && <SampleDataNote />}
+      {dbEnabled && !admins.length && (
+        <p className="mb-6 rounded-xl bg-ink-800/60 px-4 py-3 text-sm text-ink-400 ring-1 ring-white/5">
+          No staff accounts yet. The admin PIN gives you full access; use Add admin to record other staff and their roles.
+        </p>
+      )}
       <Table head={["Admin", "Role", "MFA", "Status", "Last active", ""]}>
-        {ADMINS.map((a) => (
+        {admins.map((a) => (
           <tr key={a.email} className="hover:bg-white/[0.02]">
             <Td>
               <p className="font-medium text-white">{a.name}</p>

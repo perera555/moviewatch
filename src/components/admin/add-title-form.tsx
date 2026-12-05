@@ -1,7 +1,7 @@
 "use client";
 
 import { upload } from "@vercel/blob/client";
-import { useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { createTitle, lookupTitle } from "@/app/admin/actions";
 import { Button } from "@/components/ui/button";
 import { CheckIcon, FilmIcon, PlusIcon } from "@/components/ui/icons";
@@ -79,6 +79,15 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
   const [posterPreview, setPosterPreview] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const fe = state?.fieldErrors ?? {};
+
+  // Clear the form only after a successful save, ready for the next film.
+  useEffect(() => {
+    if (!state?.ok) return;
+    formRef.current?.reset();
+    setSteps([]);
+    setPosterPreview(null);
+    setFileName(null);
+  }, [state]);
   const noun = kind === "movie" ? "movie" : "series";
 
   function setField(name: string, value: string | number | undefined | null, overwrite = true) {
@@ -163,11 +172,14 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
       step(3, { state: "done", detail: "Uploaded" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Upload failed";
+      // Show the real reason; only a missing storage token gets the setup hint.
       step(3, {
         state: "error",
-        detail: /storage|Blob|503|BLOB/i.test(msg)
+        detail: /need Vercel Blob storage|BLOB_READ_WRITE_TOKEN/i.test(msg)
           ? "File storage isn't connected yet — see Admin guide → Setup: file uploads"
-          : msg,
+          : /unauthori[sz]ed|401/i.test(msg)
+            ? "Your admin session expired — sign in again at /admin, then choose the file again"
+            : `Upload failed: ${msg.replace(/^Vercel Blob:\s*/i, "")}`,
       });
     } finally {
       setProgress(null);
@@ -186,7 +198,13 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-4 backdrop-blur-sm" onClick={() => setOpen(false)}>
       <form
         ref={formRef}
-        action={action}
+        // Submit manually: a plain form action resets every field after submit,
+        // which wiped the auto-filled values whenever something needed fixing.
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          startTransition(() => action(data));
+        }}
         onClick={(e) => e.stopPropagation()}
         className="mx-auto my-8 w-full max-w-3xl animate-fade-up rounded-3xl bg-ink-800 p-7 ring-1 ring-white/10"
       >
@@ -272,14 +290,14 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
             <div className="sm:col-span-2">
               <F label="Title" name="title" error={fe.title}><input id="title" name="title" className={cn(input, "h-11")} /></F>
             </div>
-            <F label="Year" name="year" error={fe.year}><input id="year" name="year" inputMode="numeric" placeholder="2025" className={cn(input, "h-11")} /></F>
+            <F label="Year" name="year" error={fe.year} hint="Optional"><input id="year" name="year" inputMode="numeric" placeholder="2025" className={cn(input, "h-11")} /></F>
             <F label={kind === "movie" ? "Runtime (minutes)" : "Seasons"} name="runtime"><input id="runtime" name="runtime" inputMode="numeric" className={cn(input, "h-11")} /></F>
             <F label="Language" name="language">
               <select id="language" name="language" className={cn(input, "h-11")}>
                 {LANGS.map((l) => <option key={l}>{l}</option>)}
               </select>
             </F>
-            <F label="Genres" name="genres" hint="Comma separated"><input id="genres" name="genres" className={cn(input, "h-11")} /></F>
+            <F label="Genres" name="genres" hint="Optional · comma separated"><input id="genres" name="genres" className={cn(input, "h-11")} /></F>
             <F label="Plan" name="tier">
               <select id="tier" name="tier" className={cn(input, "h-11")}>
                 <option value="free">Free</option>
@@ -287,16 +305,16 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
                 <option value="premium">Premium</option>
               </select>
             </F>
-            <F label="Age rating" name="rating"><input id="rating" name="rating" placeholder="PG-13" className={cn(input, "h-11")} /></F>
+            <F label="Age rating" name="rating" hint="Optional"><input id="rating" name="rating" placeholder="PG-13" className={cn(input, "h-11")} /></F>
             <div className="sm:col-span-2">
-              <F label="Synopsis" name="synopsis" error={fe.synopsis}><textarea id="synopsis" name="synopsis" rows={3} className={cn(input, "py-3")} /></F>
+              <F label="Synopsis" name="synopsis" error={fe.synopsis} hint="Optional"><textarea id="synopsis" name="synopsis" rows={3} className={cn(input, "py-3")} /></F>
             </div>
           </fieldset>
         </div>
 
         <fieldset className="mt-6 grid gap-4 sm:grid-cols-2">
           <legend className="mb-3 text-xs font-semibold tracking-[0.2em] text-gold-400 uppercase">Artwork & video links</legend>
-          <F label="Poster URL" name="posterUrl" error={fe.posterUrl} hint="Filled automatically">
+          <F label="Poster URL" name="posterUrl" error={fe.posterUrl} hint="Optional · filled automatically · a Google Images link works too">
             <input id="posterUrl" name="posterUrl" placeholder="https://…" className={cn(input, "h-11")} />
           </F>
           <F label="Video URL" name="videoUrl" error={fe.videoUrl} hint="Filled automatically after upload — or paste a provider link">
@@ -306,18 +324,18 @@ export function AddTitleForm({ kind }: { kind: "movie" | "series" }) {
 
         <fieldset className="mt-6 grid gap-4 sm:grid-cols-2">
           <legend className="mb-3 text-xs font-semibold tracking-[0.2em] text-gold-400 uppercase">Rights & licence</legend>
-          <F label="Rights holder" name="rightsHolder" error={fe.rightsHolder}><input id="rightsHolder" name="rightsHolder" placeholder="Studio / filmmaker / distributor" className={cn(input, "h-11")} /></F>
-          <F label="Licence type" name="licenceType" error={fe.licenceType}>
+          <F label="Rights holder" name="rightsHolder" error={fe.rightsHolder} hint="Optional"><input id="rightsHolder" name="rightsHolder" placeholder="Studio / filmmaker / distributor" className={cn(input, "h-11")} /></F>
+          <F label="Licence type" name="licenceType" error={fe.licenceType} hint="Optional">
             <select id="licenceType" name="licenceType" defaultValue="" className={cn(input, "h-11")}>
-              <option value="" disabled>Choose…</option>
+              <option value="">Not specified</option>
               <option>Signed distribution agreement</option>
               <option>Own production</option>
               <option>Creative Commons (commercial use allowed)</option>
               <option>Public domain (verified per territory)</option>
             </select>
           </F>
-          <F label="Territories" name="territories" hint="e.g. Worldwide, or LK, IN"><input id="territories" name="territories" className={cn(input, "h-11")} /></F>
-          <F label="Licence ends" name="licenceEnd"><input id="licenceEnd" name="licenceEnd" type="date" className={cn(input, "h-11")} /></F>
+          <F label="Territories" name="territories" hint="Optional · default Worldwide · or LK, IN"><input id="territories" name="territories" className={cn(input, "h-11")} /></F>
+          <F label="Licence ends" name="licenceEnd" hint="Optional"><input id="licenceEnd" name="licenceEnd" type="date" className={cn(input, "h-11")} /></F>
           <label className="flex items-start gap-3 sm:col-span-2">
             <input type="checkbox" name="rightsConfirmed" className="mt-1 size-4 accent-gold-500" />
             <span className="text-sm text-ink-300">
