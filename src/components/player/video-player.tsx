@@ -18,13 +18,16 @@ import { progress, type SavedTitle } from "@/lib/watchlist-store";
  * CINEFLIX player (blueprint §6).
  * Real video: play/pause, seek with hover preview time, buffered bar, ±10s,
  * double-tap skip on touch, volume, speed, picture-in-picture, fullscreen
- * (button / double-click / F), auto-selected subtitles, resume, error recovery.
+ * (button / double-click / F, and automatically on first Play), Fill screen
+ * zoom (Z), auto-selected subtitles, resume, error recovery.
  * When `src` is null (no provider asset yet) it runs a simulated preview timeline.
  */
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const SUBS_PREF = "cineflix:subtitles";
 const VOL_PREF = "cineflix:volume";
+const FILL_PREF = "cineflix:fill";
+const AUTO_FS_PREF = "cineflix:auto-fullscreen";
 
 export interface SubtitleTrack {
   /** BCP-47 code, e.g. "si", "ta", "hi", "en" */
@@ -105,6 +108,10 @@ export function VideoPlayer({
   const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
+  /** Zoom the picture to fill the screen (crops the edges) instead of fitting it with black bars. */
+  const [fill, setFill] = useState(false);
+  /** Go full screen automatically the first time Play is pressed. */
+  const [autoFs, setAutoFs] = useState(true);
   const [pipSupported, setPipSupported] = useState(false);
   const [showUi, setShowUi] = useState(true);
   const [menu, setMenu] = useState<null | "settings" | "subs">(null);
@@ -127,6 +134,8 @@ export function VideoPlayer({
     const v = Number(localStorage.getItem(VOL_PREF));
     if (localStorage.getItem(VOL_PREF) !== null && Number.isFinite(v)) setVolume(Math.min(1, Math.max(0, v)));
     setPipSupported(Boolean(document.pictureInPictureEnabled));
+    setFill(localStorage.getItem(FILL_PREF) === "1");
+    setAutoFs(localStorage.getItem(AUTO_FS_PREF) !== "0");
 
     const saved = progress.get(title.id);
     if (saved && saved.seconds > 5 && saved.seconds < saved.duration - 10) {
@@ -180,8 +189,25 @@ export function VideoPlayer({
   }, [playing]);
 
   // ── Core controls ───────────────────────────────────────────
+  const enterFullscreen = useCallback(() => {
+    const el = wrap.current as FsEl | null;
+    if (!el) return;
+    const landscape = () => {
+      // Phones: turn the picture sideways to use the whole screen (ignored where unsupported).
+      const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+      o?.lock?.("landscape").catch(() => {});
+    };
+    if (el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).then(landscape).catch(() => {});
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else (video.current as IosVideo | null)?.webkitEnterFullscreen?.(); // iPhone Safari
+  }, []);
+
   const togglePlay = useCallback(() => {
     const v = video.current;
+    if (!started && autoFs) {
+      const doc = document as FsDoc;
+      if (!(doc.fullscreenElement ?? doc.webkitFullscreenElement) && !/iPhone|iPod/.test(navigator.userAgent)) enterFullscreen();
+    }
     setStarted(true);
     if (v && src) {
       if (v.paused) {
@@ -194,7 +220,7 @@ export function VideoPlayer({
     } else {
       setPlaying((p) => !p);
     }
-  }, [src]);
+  }, [src, started, autoFs, enterFullscreen]);
 
   const seek = useCallback(
     (to: number) => {
@@ -215,17 +241,25 @@ export function VideoPlayer({
 
   const toggleFullscreen = useCallback(() => {
     const doc = document as FsDoc;
-    const el = wrap.current as FsEl | null;
-    if (!el) return;
     if (doc.fullscreenElement ?? doc.webkitFullscreenElement) {
       if (doc.exitFullscreen) void doc.exitFullscreen();
       else doc.webkitExitFullscreen?.();
       return;
     }
-    if (el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
-    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-    else (video.current as IosVideo | null)?.webkitEnterFullscreen?.(); // iPhone Safari
+    enterFullscreen();
+  }, [enterFullscreen]);
+
+  const toggleFill = useCallback(() => {
+    setFill((f) => {
+      localStorage.setItem(FILL_PREF, f ? "0" : "1");
+      return !f;
+    });
   }, []);
+
+  function chooseAutoFs(on: boolean) {
+    setAutoFs(on);
+    localStorage.setItem(AUTO_FS_PREF, on ? "1" : "0");
+  }
 
   const togglePip = useCallback(async () => {
     const v = video.current;
@@ -274,6 +308,10 @@ export function VideoPlayer({
           e.preventDefault();
           toggleFullscreen();
           break;
+        case "z":
+          e.preventDefault();
+          toggleFill();
+          break;
         case "arrowright":
         case "l":
           skip(10);
@@ -307,7 +345,7 @@ export function VideoPlayer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [togglePlay, toggleFullscreen, skip, poke, togglePip, tracks, subs]);
+  }, [togglePlay, toggleFullscreen, toggleFill, skip, poke, togglePip, tracks, subs]);
 
   useEffect(() => {
     if (video.current) {
@@ -369,7 +407,7 @@ export function VideoPlayer({
           poster={poster}
           playsInline
           preload="metadata"
-          className="absolute inset-0 size-full object-contain"
+          className={cn("absolute inset-0 size-full transition-[object-fit]", fill ? "object-cover" : "object-contain")}
           onPlay={() => {
             setPlaying(true);
             setStarted(true);
@@ -576,6 +614,16 @@ export function VideoPlayer({
                 <PipIcon />
               </button>
             )}
+            <button
+              type="button"
+              onClick={toggleFill}
+              aria-pressed={fill}
+              aria-label={fill ? "Fit picture to screen" : "Fill screen"}
+              title={fill ? "Fit — show the whole picture (Z)" : "Fill screen — no black bars (Z)"}
+              className={cn(ICON_BTN, fill && "text-gold-400")}
+            >
+              <FillIcon filled={fill} />
+            </button>
             <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"} title={fullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"} className={ICON_BTN}>
               <MaximizeIcon className={cn("size-6 transition", fullscreen && "scale-90 text-gold-400")} />
             </button>
@@ -606,6 +654,27 @@ export function VideoPlayer({
                     </button>
                   );
                 })}
+                {menu === "settings" && (
+                  <>
+                    <p className="mt-1 border-t border-white/10 px-4 pt-3 pb-2 text-xs font-semibold tracking-wider text-ink-400 uppercase">Screen</p>
+                    <button
+                      type="button"
+                      onClick={() => chooseAutoFs(!autoFs)}
+                      className="flex w-full items-center justify-between px-4 py-2 text-left text-ink-100 hover:bg-white/5"
+                    >
+                      Full screen on play
+                      <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", autoFs ? "bg-gold-500 text-ink-950" : "bg-white/10 text-ink-300")}>{autoFs ? "On" : "Off"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleFill}
+                      className="flex w-full items-center justify-between px-4 py-2 text-left text-ink-100 hover:bg-white/5"
+                    >
+                      Fill screen (zoom)
+                      <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", fill ? "bg-gold-500 text-ink-950" : "bg-white/10 text-ink-300")}>{fill ? "On" : "Off"}</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -620,7 +689,7 @@ export function VideoPlayer({
 
       {!started && src && (
         <p className="pointer-events-none absolute right-6 bottom-28 hidden text-xs text-white/50 sm:block">
-          Space play · F fullscreen · ←/→ 10s · C subtitles · P picture-in-picture
+          Space play · F fullscreen · Z fill screen · ←/→ 10s · C subtitles · P picture-in-picture
         </p>
       )}
     </div>
@@ -632,6 +701,16 @@ function SkipIcon({ dir }: { dir: 1 | -1 }) {
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-6">
       {dir === -1 ? <path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" /> : <path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" />}
       <text x="12" y="15.5" textAnchor="middle" fontSize="7" fill="currentColor" stroke="none" fontWeight="700">10</text>
+    </svg>
+  );
+}
+
+/** Fill screen: arrows pushing outwards (off) / inwards (on). */
+function FillIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-6">
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      {filled ? <path d="M9 9 7 12l2 3M15 9l2 3-2 3" /> : <path d="M7 9 5 12l2 3M17 9l2 3-2 3" />}
     </svg>
   );
 }

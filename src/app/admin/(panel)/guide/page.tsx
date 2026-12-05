@@ -143,6 +143,8 @@ const SECTIONS: { heading: string; items: string[] }[] = [
     items: [
       "Movies (or Series) → Add movie. Click the upload box or drag a film file onto it. MP4 (H.264) plays on every phone, tablet and computer.",
       "The form fills itself in: title and year from the file name, runtime and a poster frame from the video, and — when TMDB is connected — synopsis, genres, language, rating and the official poster.",
+      "Fit to your storage: if the film fits, upload the original. If not (or to save space), choose Compress to fit — pick a size with the slider, choose H.264 (plays everywhere) or H.265 (sharper at the same size), and the panel shows the resolution and quality you'll get. Compress & preview makes the smaller copy on your computer (Chrome or Edge, keep the tab open); watch a moment, then Upload this version. Your original file is never changed.",
+      "Smaller always means a softer picture: a 2-hour 1080p film in 1 GB comes out around 720p — sharp on phones and laptops, softer on a big TV. No tool can shrink a film a lot and keep every detail, or add detail a low-quality file never had.",
       "The film uploads straight from your browser to storage with a progress bar; the Video URL is filled in when it finishes. Check the details, complete the rights section and press Add movie.",
       "Only upload films CINEFLIX has the rights to stream (own productions, signed distribution deals, Creative Commons commercial or verified public domain). Owning a copy, a DVD or a download is not streaming permission.",
     ],

@@ -3,6 +3,7 @@
 import { upload } from "@vercel/blob/client";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { createTitle, lookupTitle } from "@/app/admin/actions";
+import { FitToStorage } from "@/components/admin/fit-to-storage";
 import { Button } from "@/components/ui/button";
 import { CheckIcon, FilmIcon, PlusIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
@@ -80,6 +81,8 @@ export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: 
   const [progress, setProgress] = useState<number | null>(null);
   const [posterPreview, setPosterPreview] = useState<string | null>(edit?.posterUrl ?? null);
   const [fileName, setFileName] = useState<string | null>(null);
+  // Film waiting for the "Fit to your storage" choice before upload.
+  const [pendingUpload, setPendingUpload] = useState<{ file: File; frame: Blob | null; hasPoster: boolean } | null>(null);
   const fe = state?.fieldErrors ?? {};
 
   // After a successful save: close the editor, or clear the form ready for the next film.
@@ -91,6 +94,7 @@ export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: 
     }
     formRef.current?.reset();
     setSteps([]);
+    setPendingUpload(null);
     setPosterPreview(null);
     setFileName(null);
   }, [state, edit]);
@@ -115,13 +119,17 @@ export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: 
     setFileName(`${file.name} · ${(file.size / 1024 ** 3 >= 1 ? `${(file.size / 1024 ** 3).toFixed(2)} GB` : `${Math.round(file.size / 1024 ** 2)} MB`)}`);
     if (edit) {
       // Editing: just upload the replacement video and keep the details.
-      setSteps([{ label: "Upload replacement video", state: "todo" }]);
-      return void uploadFile(file, null, true);
+      setSteps([
+        { label: "Fit to your storage", state: "busy" },
+        { label: "Upload replacement video", state: "todo" },
+      ]);
+      return setPendingUpload({ file, frame: null, hasPoster: true });
     }
     setSteps([
       { label: "Read title & year from file name", state: "busy" },
       { label: "Read runtime & capture poster frame", state: "todo" },
       { label: "Look up details on TMDB", state: "todo" },
+      { label: "Fit to your storage", state: "todo" },
       { label: "Upload film", state: "todo" },
     ]);
 
@@ -164,12 +172,25 @@ export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: 
       step(2, { state: "skip", detail: "Lookup unavailable" });
     }
 
-    // 4. Upload film (+ captured poster if TMDB had none)
-    await uploadFile(file, frame, Boolean(tmdbPoster));
+    // 4. Fit to storage (choose original or compressed), then 5. upload
+    step(3, { state: "busy" });
+    setPendingUpload({ file, frame, hasPoster: Boolean(tmdbPoster) });
+  }
+
+  /** Index of the "Fit to your storage" step (upload is the next one). */
+  const fitStep = edit ? 0 : 3;
+
+  function onReadyToUpload(f: File) {
+    const pendingFile = pendingUpload;
+    setPendingUpload(null);
+    if (!pendingFile) return;
+    const compressed = f !== pendingFile.file;
+    step(fitStep, { state: "done", detail: compressed ? `Compressed to ${(f.size / 1024 ** 2).toFixed(0)} MB — original kept on your computer` : "Original file" });
+    void uploadFile(f, pendingFile.frame, pendingFile.hasPoster);
   }
 
   async function uploadFile(file: File, frame: Blob | null, hasPoster: boolean) {
-    const i = edit ? 0 : 3;
+    const i = fitStep + 1;
     step(i, { state: "busy" });
     try {
       setProgress(0);
@@ -263,6 +284,18 @@ export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: 
             }}
           />
         </label>
+
+        {pendingUpload && (
+          <FitToStorage
+            file={pendingUpload.file}
+            onReady={onReadyToUpload}
+            onCancel={() => {
+              setPendingUpload(null);
+              step(fitStep, { state: "skip", detail: "Upload skipped — you can paste a video link instead" });
+              step(fitStep + 1, { state: "skip" });
+            }}
+          />
+        )}
 
         {steps.length > 0 && (
           <ol className="mt-4 space-y-2 rounded-2xl bg-ink-900/60 p-4 text-sm">
@@ -373,7 +406,7 @@ export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: 
 
         <div className="mt-6 flex justify-end gap-2">
           <Button type="button" variant="ghost" size="md" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button type="submit" size="md" disabled={pending || progress !== null}>
+          <Button type="submit" size="md" disabled={pending || progress !== null || pendingUpload !== null}>
             {progress !== null ? "Uploading…" : pending ? "Saving…" : edit ? "Save changes" : `Add ${noun}`}
           </Button>
         </div>

@@ -30,6 +30,7 @@ export const ACCOUNT_NAV = [
 
 export const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard", group: "Overview" },
+  { href: "/admin/upload", label: "Upload film", group: "Overview" },
   { href: "/admin/movies", label: "Movies", group: "Catalogue" },
   { href: "/admin/series", label: "Series", group: "Catalogue" },
   { href: "/admin/episodes", label: "Episodes", group: "Catalogue" },

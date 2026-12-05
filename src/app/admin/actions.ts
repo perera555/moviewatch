@@ -458,6 +458,21 @@ export async function deleteAccount(userId: string): Promise<ActionResult> {
   }
 }
 
+/**
+ * Storage used and left, for fitting uploads. Limit: STORAGE_LIMIT_GB, default 1
+ * (Vercel Blob on the free Hobby plan) — raise it after upgrading the plan.
+ */
+export async function getStorageStatus(): Promise<{ used: number; limit: number; free: number } | null> {
+  const { isAdminRequest } = await import("@/lib/viewer");
+  if (!(await isAdminRequest())) return null;
+  const { listUploads } = await import("@/services/uploads");
+  const { files, error } = await listUploads();
+  if (error) return null;
+  const limit = Number(process.env.STORAGE_LIMIT_GB || 1) * 1024 ** 3;
+  const used = files.reduce((n, f) => n + f.size, 0);
+  return { used, limit, free: Math.max(0, limit - used) };
+}
+
 /** Delete an uploaded file from storage (Admin → Video assets → Uploaded files). */
 export async function deleteUpload(url: string): Promise<ActionResult> {
   try {
