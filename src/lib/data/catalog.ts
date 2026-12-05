@@ -1,4 +1,5 @@
 import type { Season, Title } from "@/types/catalog";
+import { FREE_FILMS } from "@/lib/data/free-films";
 
 /**
  * Catalogue used until PostgreSQL + Prisma are connected (roadmap phase 2).
@@ -162,6 +163,7 @@ function seasons(count: number, perSeason: number, prefix: string): Season[] {
 
 export const titles: Title[] = [
   ...OPEN_MOVIES,
+  ...FREE_FILMS,
   {
     id: "m-001",
     slug: "the-last-monsoon",
