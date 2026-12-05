@@ -185,6 +185,95 @@ export async function tmdbDetail(kind: TitleKind, id: number) {
   return data ? toTitle(data, kind) : null;
 }
 
+export interface WatchProvider {
+  name: string;
+  logo: string;
+}
+
+export interface WatchOptions {
+  /** Country the list is for (ISO 3166-1), e.g. "LK". */
+  region: string;
+  /** TMDB / JustWatch page listing every option for this title in the region. */
+  link?: string;
+  stream: WatchProvider[];
+  free: WatchProvider[];
+  rent: WatchProvider[];
+  buy: WatchProvider[];
+}
+
+export interface TitleExtras {
+  /** YouTube video key of the official trailer, if there is one. */
+  trailerKey?: string;
+  watch: WatchOptions | null;
+}
+
+interface TmdbVideo {
+  key: string;
+  site: string;
+  type: string;
+  official?: boolean;
+  iso_639_1?: string;
+  published_at?: string;
+}
+interface TmdbProviderEntry {
+  provider_name: string;
+  logo_path: string;
+}
+interface TmdbProviderRegion {
+  link?: string;
+  flatrate?: TmdbProviderEntry[];
+  free?: TmdbProviderEntry[];
+  ads?: TmdbProviderEntry[];
+  rent?: TmdbProviderEntry[];
+  buy?: TmdbProviderEntry[];
+}
+
+/**
+ * Official trailer (YouTube) and where to watch a title legally, by country —
+ * streaming services, free-with-ads, rent and buy. Provider data comes from
+ * TMDB in partnership with JustWatch (attribution shown wherever it's used).
+ * Falls back to India, then the US, when there's nothing listed for `region`.
+ */
+export async function tmdbExtras(kind: TitleKind, id: number, region = "LK"): Promise<TitleExtras> {
+  "use cache";
+  cacheLife("days");
+  const type = kind === "movie" ? "movie" : "tv";
+  const [videos, providers] = await Promise.all([
+    request<{ results: TmdbVideo[] }>(`/${type}/${id}/videos`),
+    request<{ results: Record<string, TmdbProviderRegion> }>(`/${type}/${id}/watch/providers`),
+  ]);
+
+  const yt = (videos?.results ?? []).filter((v) => v.site === "YouTube");
+  const trailer =
+    yt.find((v) => v.type === "Trailer" && v.official && v.iso_639_1 === "en") ??
+    yt.find((v) => v.type === "Trailer" && v.official) ??
+    yt.find((v) => v.type === "Trailer") ??
+    yt.find((v) => v.type === "Teaser");
+
+  const regions = providers?.results ?? {};
+  const code = [region, "IN", "US"].find((r) => {
+    const p = regions[r];
+    return p && (p.flatrate?.length || p.free?.length || p.ads?.length || p.rent?.length || p.buy?.length);
+  });
+  const toList = (items?: TmdbProviderEntry[]) =>
+    (items ?? []).map((p) => ({ name: p.provider_name, logo: `${IMG}/w92${p.logo_path}` }));
+  const r = code ? regions[code] : undefined;
+
+  return {
+    trailerKey: trailer?.key,
+    watch: r
+      ? {
+          region: code!,
+          link: r.link,
+          stream: toList(r.flatrate),
+          free: [...toList(r.free), ...toList(r.ads)],
+          rent: toList(r.rent),
+          buy: toList(r.buy),
+        }
+      : null,
+  };
+}
+
 export const TMDB_GENRE_IDS: Record<string, number> = Object.fromEntries(
   Object.entries(GENRES).map(([id, name]) => [name, Number(id)]),
 );

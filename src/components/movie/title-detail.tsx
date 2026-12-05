@@ -3,6 +3,7 @@ import { Artwork } from "@/components/movie/artwork";
 import { AvailabilityBadge, TierBadge } from "@/components/movie/availability-badge";
 import { RequestTitleButton, WatchlistButton } from "@/components/movie/title-actions";
 import { TitleRow, TitleRowSkeleton } from "@/components/movie/title-row";
+import { TrailerSlot, WhereToWatch } from "@/components/movie/where-to-watch";
 import { DownloadButton } from "@/components/pwa/pwa";
 import { EpisodeList } from "@/components/series/episode-list";
 import { ButtonLink } from "@/components/ui/button";
@@ -113,6 +114,9 @@ export function TitleDetail({ title }: { title: Title }) {
                   <LockIcon className="size-5" /> {title.availability === "coming-soon" ? "Coming soon" : "Unavailable here"}
                 </ButtonLink>
               )}
+              <Suspense fallback={null}>
+                <TrailerSlot title={title} />
+              </Suspense>
               <WatchlistButton title={saved} />
               {playable && title.downloadable && <DownloadButton title={saved} />}
             </div>
@@ -132,6 +136,12 @@ export function TitleDetail({ title }: { title: Title }) {
       <Container className="grid gap-12 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0">
           {title.seasons && <EpisodeList seasons={title.seasons} titleId={title.id} playable={playable} />}
+
+          {!playable && (
+            <Suspense fallback={<div className="skeleton mt-10 h-28 rounded-2xl" />}>
+              <WhereToWatch title={title} />
+            </Suspense>
+          )}
 
           {title.cast.length > 0 && (
             <section className="mt-2">
