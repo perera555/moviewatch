@@ -1,11 +1,11 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { createTitle, lookupTitle } from "@/app/admin/actions";
 import { FitToStorage } from "@/components/admin/fit-to-storage";
 import { Button } from "@/components/ui/button";
 import { CheckIcon, FilmIcon, PlusIcon } from "@/components/ui/icons";
+import { uploadMedia } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
 import type { Title } from "@/types/catalog";
 
@@ -194,17 +194,11 @@ export function AddTitleForm({ kind, edit }: { kind: "movie" | "series"; edit?: 
     step(i, { state: "busy" });
     try {
       setProgress(0);
-      const safe = file.name.replace(/[^\w.\-]+/g, "_");
-      const blob = await upload(`films/${safe}`, file, {
-        access: "public",
-        handleUploadUrl: "/api/upload",
-        multipart: file.size > 100 * 1024 ** 2,
-        onUploadProgress: ({ percentage }) => setProgress(percentage),
-      });
-      setField("videoUrl", blob.url);
+      const videoUrl = await uploadMedia(file, "film", setProgress);
+      setField("videoUrl", videoUrl);
       if (!hasPoster && frame) {
-        const p = await upload(`posters/${safe.replace(/\.[^.]+$/, "")}.jpg`, frame, { access: "public", handleUploadUrl: "/api/upload" });
-        setField("posterUrl", p.url);
+        const posterFile = new File([frame], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+        setField("posterUrl", await uploadMedia(posterFile, "poster"));
       }
       step(i, { state: "done", detail: "Uploaded" });
     } catch (err) {

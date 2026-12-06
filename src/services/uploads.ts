@@ -12,22 +12,67 @@ export interface StoredFile {
   usedBy?: string;
 }
 
+export interface StorageSummary {
+  provider: "Cloudinary" | "Vercel Blob";
+  plan: string;
+  /** Bytes stored. */
+  used: number;
+  /** Total storage (Vercel Blob) or largest file allowed (Cloudinary, perFile). */
+  limit: number;
+  perFile: boolean;
+  /** Cloudinary only: monthly credits (storage + streaming + processing). */
+  credits?: { used: number; limit: number };
+}
+
+/** Cloudinary plan usage, cached for a few minutes (refreshed when files change). */
+async function cloudinaryUsageCached() {
+  "use cache";
+  cacheTag("uploads");
+  cacheLife("minutes");
+  const c = await import("@/lib/cloudinary");
+  return c.getUsage();
+}
+
+/** Storage numbers for the admin pages. */
+export async function getStorageSummary(files: StoredFile[]): Promise<StorageSummary> {
+  const c = await import("@/lib/cloudinary");
+  const used = files.reduce((n, f) => n + f.size, 0);
+  if (c.cloudinaryEnabled()) {
+    try {
+      const u = await cloudinaryUsageCached();
+      return { provider: "Cloudinary", plan: u.plan, used: u.storageBytes || used, limit: u.maxVideoBytes, perFile: true, credits: { used: u.creditsUsed, limit: u.creditsLimit } };
+    } catch {
+      return { provider: "Cloudinary", plan: "", used, limit: 100 * 1024 ** 2, perFile: true };
+    }
+  }
+  return { provider: "Vercel Blob", plan: "Hobby", used, limit: Number(process.env.STORAGE_LIMIT_GB || 1) * 1024 ** 3, perFile: false };
+}
+
 /** Every file in Vercel Blob storage, with the title that uses it. deleteUpload calls updateTag("uploads"). */
 export async function listUploads(): Promise<{ files: StoredFile[]; error?: string }> {
   "use cache";
   cacheTag("uploads", "catalog");
   cacheLife("minutes");
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return { files: [], error: "File storage isn't connected." };
+  const c = await import("@/lib/cloudinary");
+  const useCloudinary = c.cloudinaryEnabled();
+  if (!useCloudinary && !process.env.BLOB_READ_WRITE_TOKEN) return { files: [], error: "File storage isn't connected." };
 
   try {
-    const { list } = await import("@vercel/blob");
-    const blobs = [];
-    let cursor: string | undefined;
-    do {
-      const page = await list({ cursor, limit: 1000 });
-      blobs.push(...page.blobs);
-      cursor = page.hasMore ? page.cursor : undefined;
-    } while (cursor);
+    // Normalise both providers to { url, pathname, size, uploadedAt }.
+    const blobs: { url: string; pathname: string; size: number; uploadedAt: string | Date }[] = [];
+    if (useCloudinary) {
+      for (const f of await c.listFiles()) {
+        blobs.push({ url: f.url, pathname: f.publicId.replace(/^cineflix\//, "") + (f.url.match(/\.[a-z0-9]+$/i)?.[0] ?? ""), size: f.bytes, uploadedAt: f.createdAt });
+      }
+    } else {
+      const { list } = await import("@vercel/blob");
+      let cursor: string | undefined;
+      do {
+        const page = await list({ cursor, limit: 1000 });
+        blobs.push(...page.blobs);
+        cursor = page.hasMore ? page.cursor : undefined;
+      } while (cursor);
+    }
 
     // Which title uses each file (video asset or poster)?
     const usedBy = new Map<string, string>();

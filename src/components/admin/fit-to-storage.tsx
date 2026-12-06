@@ -31,7 +31,7 @@ const QUALITY_TONE: Record<string, string> = {
  * Calls `onReady` with the file to upload (original or compressed).
  */
 export function FitToStorage({ file, onReady, onCancel }: { file: File; onReady: (f: File) => void; onCancel: () => void }) {
-  const [status, setStatus] = useState<{ free: number; limit: number; used: number } | null | undefined>(undefined);
+  const [status, setStatus] = useState<{ free: number; limit: number; used: number; perFile?: boolean; plan?: string } | null | undefined>(undefined);
   const [info, setInfo] = useState<VideoInfo | null | undefined>(undefined);
   const [mode, setMode] = useState<"original" | "compress">("compress");
   const [targetMb, setTargetMb] = useState(0);
@@ -116,14 +116,17 @@ export function FitToStorage({ file, onReady, onCancel }: { file: File; onReady:
         <div>
           <p className="text-xs tracking-wider text-ink-400 uppercase">Storage</p>
           <p className={cn("mt-1", storageFull ? "text-ruby-500" : "text-white")}>
-            {status ? `${formatBytes(status.free)} free of ${formatBytes(status.limit)}` : "Unknown"}
+            {!status ? "Unknown" : status.perFile ? `Up to ${formatBytes(status.limit)} per film` : `${formatBytes(status.free)} free of ${formatBytes(status.limit)}`}
           </p>
+          {status?.perFile && (
+            <p className="mt-0.5 text-xs text-ink-400">Cloudinary {status.plan ?? ""} plan limit — a paid plan accepts bigger films.</p>
+          )}
         </div>
       </div>
 
       {storageFull ? (
         <p className="mt-4 rounded-xl bg-ruby-500/10 p-3 text-sm text-ruby-500">
-          Storage is full. Delete files you don&apos;t need in Admin → Video assets → Uploaded files, or upgrade the Vercel plan, then choose the film again.
+          Storage is full. Delete files you don&apos;t need in Admin → Video assets → Uploaded files, or upgrade your storage plan, then choose the film again.
         </p>
       ) : result ? (
         <div className="mt-4 space-y-3">

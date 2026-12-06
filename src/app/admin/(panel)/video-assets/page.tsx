@@ -5,7 +5,7 @@ import { AdminHeader, Panel, StatusPill, Table, Td } from "@/components/admin/ad
 import { UploadActions } from "@/components/admin/row-actions";
 import { cn } from "@/lib/utils";
 import { getAdminTitles } from "@/services/catalog";
-import { listUploads } from "@/services/uploads";
+import { getStorageSummary, listUploads } from "@/services/uploads";
 
 export const metadata: Metadata = { title: "Video assets" };
 
@@ -18,9 +18,10 @@ const fmt = (bytes: number) =>
 export default async function AdminVideoAssetsPage() {
   const [movies, series, uploads] = await Promise.all([getAdminTitles("movie"), getAdminTitles("series"), listUploads()]);
   const assets = [...movies, ...series].filter((t) => t.videoUrl);
-  const used = uploads.files.reduce((n, f) => n + f.size, 0);
-  const pct = Math.min(100, (used / FREE_PLAN_BYTES) * 100);
-  const full = used >= FREE_PLAN_BYTES;
+  const s = await getStorageSummary(uploads.files);
+  const used = s.used;
+  const pct = s.perFile ? Math.min(100, ((s.credits?.used ?? 0) / (s.credits?.limit || 1)) * 100) : Math.min(100, (used / (s.limit || FREE_PLAN_BYTES)) * 100);
+  const full = pct >= 99;
 
   return (
     <>
@@ -34,7 +35,9 @@ export default async function AdminVideoAssetsPage() {
         <div className="mb-5">
           <div className="flex items-baseline justify-between text-sm">
             <span className={cn("font-medium", full ? "text-ruby-500" : "text-white")}>
-              {fmt(used)} used of 1 GB (free plan)
+              {s.perFile
+                ? `${s.provider} ${s.plan} · ${fmt(used)} stored · up to ${fmt(s.limit)} per film${s.credits ? ` · ${s.credits.used.toFixed(1)}/${s.credits.limit} monthly credits` : ""}`
+                : `${fmt(used)} used of ${fmt(s.limit)} (${s.provider})`}
             </span>
             <span className="text-xs text-ink-400">{uploads.files.length} file{uploads.files.length === 1 ? "" : "s"}</span>
           </div>
@@ -43,7 +46,7 @@ export default async function AdminVideoAssetsPage() {
           </div>
           {full && (
             <p className="mt-2 text-xs text-ruby-500">
-              Storage is full, so new uploads fail. Delete files you don&apos;t need below, or upgrade the Vercel plan (Admin guide → Setup: file uploads).
+              Storage is full, so new uploads fail. Delete files you don&apos;t need below, or upgrade your storage plan.
             </p>
           )}
         </div>

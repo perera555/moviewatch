@@ -317,13 +317,18 @@ async function refreshAccounts() {
   updateTag(ACCOUNTS_TAG);
 }
 
-/** Removes uploaded files (Vercel Blob URLs only) — used when a video is replaced or a title deleted. */
+/** Removes uploaded files (Cloudinary or Vercel Blob) — used when a video is replaced or a title deleted. */
 async function deleteStoredFiles(urls: (string | null | undefined)[]) {
-  const blobUrls = urls.filter((u): u is string => !!u && /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(u));
-  if (!blobUrls.length || !process.env.BLOB_READ_WRITE_TOKEN) return;
+  const list = urls.filter((u): u is string => !!u);
+  const c = await import("@/lib/cloudinary");
+  const cloudinaryUrls = list.filter((u) => c.isCloudinaryUrl(u));
+  const blobUrls = list.filter((u) => /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(u));
   try {
-    const { del } = await import("@vercel/blob");
-    await del(blobUrls);
+    if (cloudinaryUrls.length) await c.deleteByUrls(cloudinaryUrls);
+    if (blobUrls.length && process.env.BLOB_READ_WRITE_TOKEN) {
+      const { del } = await import("@vercel/blob");
+      await del(blobUrls);
+    }
   } catch (err) {
     console.error("[admin] could not delete stored files", err);
   }
@@ -458,13 +463,43 @@ export async function deleteAccount(userId: string): Promise<ActionResult> {
   }
 }
 
-/**
- * Storage used and left, for fitting uploads. Limit: STORAGE_LIMIT_GB, default 1
- * (Vercel Blob on the free Hobby plan) — raise it after upgrading the plan.
- */
-export async function getStorageStatus(): Promise<{ used: number; limit: number; free: number } | null> {
+export type UploadTarget =
+  | { provider: "cloudinary"; url: string; apiKey: string; timestamp: number; signature: string; folder: string; maxBytes: number }
+  | { provider: "blob" };
+
+/** Where the admin's browser should upload a film or poster (signed Cloudinary params, or Vercel Blob). */
+export async function getUploadTarget(kind: "film" | "poster"): Promise<UploadTarget | null> {
   const { isAdminRequest } = await import("@/lib/viewer");
   if (!(await isAdminRequest())) return null;
+  const c = await import("@/lib/cloudinary");
+  if (!c.cloudinaryEnabled()) return { provider: "blob" };
+  let maxBytes = kind === "film" ? 100 * 1024 ** 2 : 10 * 1024 ** 2;
+  try {
+    const u = await c.getUsage();
+    maxBytes = kind === "film" ? u.maxVideoBytes : u.maxImageBytes;
+  } catch {
+    /* keep free-plan defaults */
+  }
+  return { ...c.signUpload(kind), maxBytes };
+}
+
+/**
+ * Space for fitting uploads. With Cloudinary: the largest video the plan accepts
+ * (`perFile`). With Vercel Blob: total storage left — STORAGE_LIMIT_GB, default 1.
+ */
+export async function getStorageStatus(): Promise<{ used: number; limit: number; free: number; perFile?: boolean; plan?: string } | null> {
+  const { isAdminRequest } = await import("@/lib/viewer");
+  if (!(await isAdminRequest())) return null;
+  const c = await import("@/lib/cloudinary");
+  if (c.cloudinaryEnabled()) {
+    try {
+      const u = await c.getUsage();
+      const creditsLeftBytes = Math.max(0, u.creditsLimit - u.creditsUsed) * 1024 ** 3; // 1 credit ≈ 1 GB
+      return { used: u.storageBytes, limit: u.maxVideoBytes, free: Math.min(u.maxVideoBytes, creditsLeftBytes || u.maxVideoBytes), perFile: true, plan: u.plan };
+    } catch {
+      return null;
+    }
+  }
   const { listUploads } = await import("@/services/uploads");
   const { files, error } = await listUploads();
   if (error) return null;
@@ -477,7 +512,8 @@ export async function getStorageStatus(): Promise<{ used: number; limit: number;
 export async function deleteUpload(url: string): Promise<ActionResult> {
   try {
     const db = await requireAdmin();
-    if (!/^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(url)) return { ok: false, error: "Not an uploaded file." };
+    const { isCloudinaryUrl } = await import("@/lib/cloudinary");
+    if (!isCloudinaryUrl(url) && !/^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(url)) return { ok: false, error: "Not an uploaded file." };
     const inUse = await db.videoAsset.findUnique({ where: { providerId: url } });
     if (inUse) return { ok: false, error: "This video belongs to a title. Delete or edit that title instead." };
     await deleteStoredFiles([url]);

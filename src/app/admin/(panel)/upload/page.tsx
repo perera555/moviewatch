@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AddTitleForm } from "@/components/admin/add-title-form";
 import { AdminHeader, Panel } from "@/components/admin/admin-ui";
 import { cn } from "@/lib/utils";
-import { listUploads } from "@/services/uploads";
+import { getStorageSummary, listUploads } from "@/services/uploads";
 
 export const metadata: Metadata = { title: "Upload film" };
 
@@ -18,10 +18,11 @@ const STEPS = [
 
 export default async function AdminUploadPage() {
   const { files, error } = await listUploads();
-  const limit = Number(process.env.STORAGE_LIMIT_GB || 1) * 1024 ** 3;
-  const used = files.reduce((n, f) => n + f.size, 0);
-  const pct = Math.min(100, (used / limit) * 100);
-  const full = used >= limit * 0.95;
+  const s = await getStorageSummary(files);
+  const used = s.used;
+  const limit = s.limit;
+  const pct = s.perFile ? Math.min(100, ((s.credits?.used ?? 0) / (s.credits?.limit || 1)) * 100) : Math.min(100, (used / limit) * 100);
+  const full = s.perFile ? pct >= 95 : used >= limit * 0.95;
 
   return (
     <>
@@ -52,9 +53,20 @@ export default async function AdminUploadPage() {
               <p className="text-sm text-ink-400">{error}</p>
             ) : (
               <>
-                <p className={cn("text-2xl font-bold", full ? "text-ruby-500" : "text-white")}>
-                  {fmt(Math.max(0, limit - used))} <span className="text-sm font-normal text-ink-400">free of {fmt(limit)}</span>
-                </p>
+                {s.perFile ? (
+                  <>
+                    <p className="text-2xl font-bold text-white">
+                      {fmt(limit)} <span className="text-sm font-normal text-ink-400">max per film</span>
+                    </p>
+                    <p className="mt-1 text-xs text-ink-400">
+                      {s.provider} {s.plan} plan · {fmt(used)} stored · {s.credits ? `${s.credits.used.toFixed(1)} of ${s.credits.limit} monthly credits used (storage + streaming)` : ""}
+                    </p>
+                  </>
+                ) : (
+                  <p className={cn("text-2xl font-bold", full ? "text-ruby-500" : "text-white")}>
+                    {fmt(Math.max(0, limit - used))} <span className="text-sm font-normal text-ink-400">free of {fmt(limit)}</span>
+                  </p>
+                )}
                 <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
                   <div className={cn("h-full rounded-full", full ? "bg-ruby-500" : pct > 80 ? "bg-gold-500" : "bg-mint-500")} style={{ width: `${pct}%` }} />
                 </div>
